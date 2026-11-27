@@ -48,7 +48,7 @@ func TestConfigureWritesPortsPeersAndChainSettings(t *testing.T) {
 			if chain == "exrpd" {
 				extra["app.toml"] = map[string]int{"json-rpc.address": 8545, "evm.geth-metrics-address": 8100}
 			}
-			nodes, err := allocatePorts(2, extra)
+			nodes, err := allocatePorts(2, extra, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,7 +108,7 @@ func TestConfigureWritesPortsPeersAndChainSettings(t *testing.T) {
 
 func TestConfigureFailsOnAMissingRequiredKey(t *testing.T) {
 	home := homeFrom(t, "simd")
-	nodes, err := allocatePorts(1, map[string]map[string]int{"app.toml": {"json-rpc.address": 8545}})
+	nodes, err := allocatePorts(1, map[string]map[string]int{"app.toml": {"json-rpc.address": 8545}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestConfigurePointsClientTOMLAtTheNodesOwnRPCWhenAsked(t *testing.T) {
 	if err := os.WriteFile(client, []byte("chain-id = \"\"\nnode = \"tcp://localhost:26657\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	nodes, err := allocatePorts(2, nil)
+	nodes, err := allocatePorts(2, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestConfigurePointsClientTOMLAtTheNodesOwnRPCWhenAsked(t *testing.T) {
 // engine publishes reach it.
 func TestConfigureReplacesTheListenHostWhenAsked(t *testing.T) {
 	home := homeFrom(t, "simd")
-	nodes, err := allocatePorts(1, nil)
+	nodes, err := allocatePorts(1, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,13 +228,13 @@ func TestDockerLabPeersAreTheNodesFixedAddresses(t *testing.T) {
 			_ = f.Close()
 		}
 	}
-	ports, err := allocatePorts(len(nodes), map[string]map[string]int{"app.toml": {"extra.address": 7000}, "config.toml": {"extra.address": 8000}})
+	ports, err := allocatePorts(len(nodes), map[string]map[string]int{"app.toml": {"extra.address": 7000}, "config.toml": {"extra.address": 8000}}, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
 	b := builder{
 		in: CreateInput{Name: "dk", ChainID: "c-1"}, p: profile.Profile{BlockTime: time.Second, FeeDenom: "stake"},
-		dir: partial, partial: partial, ports: ports, docker: true, subnet: "10.89.3.0/24",
+		dir: partial, partial: partial, ports: ports, offset: 1000, docker: true, subnet: "10.89.3.0/24",
 		cli: chainCLI{ctx: t.Context(), bin: "/bin/true", log: io.Discard},
 	}
 	if err := b.configure(nodes); err != nil {
@@ -252,20 +252,22 @@ func TestDockerLabPeersAreTheNodesFixedAddresses(t *testing.T) {
 	if want := []string{"10.89.3.10", "10.89.3.11", "10.89.3.12"}; !slices.Equal(b.ips, want) {
 		t.Errorf("node addresses = %v, want %v", b.ips, want)
 	}
-	// The lab records the host port of each listen address, by file and key.
-	for _, want := range []Port{{File: "app.toml", Key: "extra.address", Port: 7100}, {File: "config.toml", Key: "extra.address", Port: 8100}} {
+	// The lab records the host port of each listen address, by file and
+	// key: the default ports, moved up by the lab's offset and per node.
+	for _, want := range []Port{{File: "app.toml", Key: "extra.address", Port: 8100}, {File: "config.toml", Key: "extra.address", Port: 9100}} {
 		if !slices.ContainsFunc(nodes[1].Ports, func(p Port) bool { return p.File == want.File && p.Key == want.Key && p.Port == want.Port }) {
 			t.Errorf("node1 ports = %+v, want %+v among them", nodes[1].Ports, want)
 		}
 	}
 	// Each node's host port is published to the port the node listens on
-	// in its container, which is node0's: with the host port on both sides
-	// every node but node0 would be out of reach from the host.
+	// in its container, which is the default one in every lab: with the
+	// host port on both sides only node0 of a lab without a port offset
+	// would be in reach from the host.
 	specs := b.nodeSpecs(nodes)
 	for i, want := range [][]string{
-		{"127.0.0.1:26657:26657", "127.0.0.1:26656:26656", "127.0.0.1:7000:7000", "127.0.0.1:8000:8000"},
-		{"127.0.0.1:26757:26657", "127.0.0.1:26756:26656", "127.0.0.1:7100:7000", "127.0.0.1:8100:8000"},
-		{"127.0.0.1:26857:26657", "127.0.0.1:26856:26656", "127.0.0.1:7200:7000", "127.0.0.1:8200:8000"},
+		{"127.0.0.1:27657:26657", "127.0.0.1:27656:26656", "127.0.0.1:8000:7000", "127.0.0.1:9000:8000"},
+		{"127.0.0.1:27757:26657", "127.0.0.1:27756:26656", "127.0.0.1:8100:7000", "127.0.0.1:9100:8000"},
+		{"127.0.0.1:27857:26657", "127.0.0.1:27856:26656", "127.0.0.1:8200:7000", "127.0.0.1:9200:8000"},
 	} {
 		c := specs[i].Container
 		if c == nil || c.IP != b.ips[i] || c.Subnet != "10.89.3.0/24" || len(c.Publish) != len(nodes[i].Ports) {

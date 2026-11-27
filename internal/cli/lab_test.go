@@ -89,11 +89,48 @@ func TestLabCreateChecksItsFlagsBeforeItReachesForASnapshot(t *testing.T) {
 		{[]string{"--cosmovisor-bin", filepath.Join(t.TempDir(), "absent")}, "--cosmovisor-bin"},
 		{[]string{"--runtime", "podman"}, "--runtime must be host or docker"},
 		{[]string{"--image", "img"}, "--image needs --runtime docker"},
+		{[]string{"--port-offset", "-1"}, "--port-offset must not be negative"},
 	} {
 		args := append([]string{"lab", "create", "demo", "--profile", "simd", "--version", "0.53.8", "--fork", "http://127.0.0.1:1/snapshot.tar.lz4"}, tt.flags...)
 		if code, _, stderr := run(args...); code != 2 || !strings.Contains(stderr, tt.want) {
 			t.Errorf("%v: exit %d, want the usage error 2 with %q: %s", tt.flags, code, tt.want, stderr)
 		}
+	}
+}
+
+// lab list and lab show print the ports the lab recorded when it was
+// created, also for a lab from before port offsets, which records none.
+func TestLabListAndShowPrintTheRecordedPorts(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("FORKLAB_HOME", home)
+	for name, c := range map[string]lab.Config{
+		"legacy": {Nodes: []lab.Node{{Name: "node0", Ports: []lab.Port{{File: "config.toml", Key: "rpc.laddr", Port: 26657}}}}},
+		"second": {PortOffset: 1000, Nodes: []lab.Node{{Name: "node0", Ports: []lab.Port{{File: "config.toml", Key: "rpc.laddr", Port: 27657}}}}},
+	} {
+		dir := filepath.Join(home, "labs", name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		c.Name, c.Validators = name, 1
+		if err := lab.Save(dir, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, stdout, stderr := run("lab", "list")
+	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	if code != 0 || len(lines) != 3 || !strings.Contains(lines[0], "RPC") || !strings.Contains(lines[1], "26657") || !strings.Contains(lines[2], "27657") {
+		t.Errorf("lab list: exit %d, want the RPC port of each lab\n%s%s", code, stdout, stderr)
+	}
+	for name, want := range map[string][]string{"legacy": {"port offset 0", "rpc.laddr=26657"}, "second": {"port offset 1000", "rpc.laddr=27657"}} {
+		_, stdout, _ := run("lab", "show", name)
+		for _, w := range want {
+			if !strings.Contains(stdout, w) {
+				t.Errorf("lab show %s: want %q in\n%s", name, w, stdout)
+			}
+		}
+	}
+	if _, stdout, _ := run("lab", "show", "second", "--json"); !strings.Contains(stdout, `"port_offset":1000`) {
+		t.Errorf("lab show second --json: want the port offset in\n%s", stdout)
 	}
 }
 

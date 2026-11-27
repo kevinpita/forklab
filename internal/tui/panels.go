@@ -726,7 +726,11 @@ func labRows(m *Model) []listRow {
 		if l.Error != "" {
 			g, st = "✗", m.th.Bad
 		}
-		rows = append(rows, listRow{glyph: g, style: st, text: l.Name, aside: fmt.Sprintf("%s %dv", l.Mode, l.Validators)})
+		aside := fmt.Sprintf("%s %dv", l.Mode, l.Validators)
+		if m.several && l.Name == m.streamLab {
+			aside = "shown · " + aside
+		}
+		rows = append(rows, listRow{glyph: g, style: st, text: l.Name, aside: aside})
 	}
 	return rows
 }
@@ -744,6 +748,13 @@ func labMain(m *Model, _, _ int) mainView {
 	lines := []string{th.Title.Render(l.Name) + "  " + state}
 	if l.Error != "" {
 		lines = append(lines, th.Bad.Render(l.Error))
+	}
+	if m.several && l.Running {
+		hint := "Several labs run. The other panels show this one."
+		if l.Name != m.streamLab {
+			hint = "Several labs run. The other panels show " + m.streamLab + ". Press f to show this one."
+		}
+		lines = append(lines, th.Text.Render(hint))
 	}
 	lines = append(lines,
 		kv(th, "mode      ", l.Mode),

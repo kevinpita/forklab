@@ -74,7 +74,7 @@ func buildFork(t *testing.T, chainID string) (Config, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ports, err := allocatePorts(2, nil)
+	ports, err := allocatePorts(2, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -52,10 +52,15 @@ type Config struct {
 	Cosmovisor *Cosmovisor      `yaml:"cosmovisor,omitempty" json:"cosmovisor,omitempty"`
 	// Runtime is RuntimeDocker when the nodes run in containers of Image,
 	// and empty when they are host processes.
-	Runtime  string    `yaml:"runtime,omitempty" json:"runtime,omitempty"`
-	Image    string    `yaml:"image,omitempty" json:"image,omitempty"`
-	Nodes    []Node    `yaml:"nodes" json:"nodes"`
-	Accounts []Account `yaml:"accounts" json:"accounts"`
+	Runtime string `yaml:"runtime,omitempty" json:"runtime,omitempty"`
+	Image   string `yaml:"image,omitempty" json:"image,omitempty"`
+	// PortOffset is what lab create moved every port up by, so that labs
+	// on one host do not share ports. A lab from before the offset existed
+	// has none and the default ports. Each Node's Ports are what the lab
+	// listens on.
+	PortOffset int       `yaml:"port_offset,omitempty" json:"port_offset"`
+	Nodes      []Node    `yaml:"nodes" json:"nodes"`
+	Accounts   []Account `yaml:"accounts" json:"accounts"`
 }
 
 // The runtimes a lab's nodes can run on.

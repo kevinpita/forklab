@@ -75,7 +75,7 @@ func (v labView) WriteHuman(w io.Writer) error {
 	if v.ChainIDSource != "" {
 		chain += " (from " + v.ChainIDSource + ")"
 	}
-	_, _ = fmt.Fprintf(w, "profile %s, version %s, chain %s, %d validators\n", v.Profile.Name, versionText(v.Config), chain, v.Validators)
+	_, _ = fmt.Fprintf(w, "profile %s, version %s, chain %s, %d validators, port offset %d\n", v.Profile.Name, versionText(v.Config), chain, v.Validators, v.PortOffset)
 	if cv := v.Cosmovisor; cv != nil {
 		delivery := "forklab places upgrade binaries"
 		if cv.Download {
@@ -122,6 +122,7 @@ func newLabCreateCmd(a *app) *cobra.Command {
 	var in lab.CreateInput
 	var profileName, fork, progressFormat, cosmovisorPath, runtimeName string
 	var keepWork, cosmovisor, cosmovisorDownload bool
+	var portOffset int
 	var binaries binaryFlags
 	cmd := &cobra.Command{
 		Use:   "create <name>",
@@ -158,6 +159,12 @@ func newLabCreateCmd(a *app) *cobra.Command {
 			in.Name = args[0]
 			if err := lab.CheckName(in.Name); err != nil {
 				return output.Usage(err)
+			}
+			if cmd.Flags().Changed("port-offset") {
+				if portOffset < 0 {
+					return output.Usagef("--port-offset must not be negative")
+				}
+				in.PortOffset = &portOffset
 			}
 			if cosmovisorPath != "" {
 				if cosmovisorPath, err = cosmovisorBin(cosmovisorPath); err != nil {
@@ -245,6 +252,7 @@ func newLabCreateCmd(a *app) *cobra.Command {
 	cmd.Flags().StringVar(&cosmovisorPath, "cosmovisor-bin", "", "cosmovisor binary to use instead of the version forklab pins (implies --cosmovisor)")
 	cmd.Flags().StringVar(&runtimeName, "runtime", lab.RuntimeHost, "where the nodes run: host processes, or docker for one container per node")
 	cmd.Flags().StringVar(&in.Image, "image", "", "container image for --runtime docker instead of the one forklab builds")
+	cmd.Flags().IntVar(&portOffset, "port-offset", 0, "add this to every default port, such as 1000 for RPC on 27657 (default: the first block of 1000 that no other lab has and nothing listens on, which is 0 for the first lab)")
 	_ = cmd.MarkFlagRequired("profile")
 	_ = cmd.MarkFlagRequired("version")
 	return cmd
@@ -398,7 +406,7 @@ type labList []labRow
 
 func (l labList) WriteHuman(w io.Writer) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "NAME\tPROFILE\tMODE\tVERSION\tVALIDATORS\tCHAIN ID\tSTATE")
+	_, _ = fmt.Fprintln(tw, "NAME\tPROFILE\tMODE\tVERSION\tVALIDATORS\tCHAIN ID\tRPC\tSTATE")
 	for _, r := range l {
 		state := "stopped"
 		if r.Running {
@@ -408,10 +416,14 @@ func (l labList) WriteHuman(w io.Writer) error {
 			state += ", docker"
 		}
 		if r.Config == nil {
-			_, _ = fmt.Fprintf(tw, "%s\t-\t-\t-\t-\t-\t%s, broken: %s\n", r.Name, state, r.Error)
+			_, _ = fmt.Fprintf(tw, "%s\t-\t-\t-\t-\t-\t-\t%s, broken: %s\n", r.Name, state, r.Error)
 			continue
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n", r.Name, r.Profile.Name, r.Mode, versionText(*r.Config), r.Validators, r.ChainID, state)
+		rpc := "-"
+		if len(r.Nodes) > 0 {
+			rpc = strconv.Itoa(r.Nodes[0].RPCPort())
+		}
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n", r.Name, r.Profile.Name, r.Mode, versionText(*r.Config), r.Validators, r.ChainID, rpc, state)
 	}
 	return tw.Flush()
 }

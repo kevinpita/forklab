@@ -79,6 +79,7 @@ const (
 	actLabReset
 	actLabDelete
 	actLabMnemonics
+	actLabShow
 	actNodeRestartOn
 	actUpgradeSchedule
 	actUpgradeRecover
@@ -213,9 +214,9 @@ func (b binding) enabled(m *Model) bool { return b.when == nil || b.when(m) }
 // the fields still to fill in capitals.
 func (b binding) command(m *Model) Command {
 	if b.form != nil {
-		return newForm(m.th, 0, b.form(m)).command()
+		return m.forLab(newForm(m.th, 0, b.form(m)).command())
 	}
-	return b.cmd(m)
+	return m.forLab(b.cmd(m))
 }
 
 var catalog = []binding{
@@ -282,6 +283,7 @@ var catalog = []binding{
 		runs(labCmd("up"), "Start lab %s?", false),
 	bind(actLabDown, scopeLabs, "Stop lab", "d").foot(11, "down").onlyIf(labRunning).
 		runs(labCmd("down"), "Stop lab %s and all its nodes?", true),
+	bind(actLabShow, scopeLabs, "Show this lab in the chain panels", "f").foot(16, "chain panels").pal().onlyIf(labNotShown),
 	bind(actLabNew, scopeLabs, "New lab", "n").foot(12, "new").onlyIf(hasLabs).
 		opens(func(m *Model) *formSpec { return labCreateSpec(m, false) }),
 	bind(actLabReset, scopeLabs, "Reset lab", "R").foot(13, "reset").onlyIf(hasLab).
@@ -447,19 +449,17 @@ func labRunning(m *Model) bool {
 	return ok && l.Running
 }
 
-// labCanStart is true for a stopped lab while no other lab runs, since only
-// one lab may run at a time.
+// labCanStart is true for a stopped lab, also while other labs run.
 func labCanStart(m *Model) bool {
 	l, ok := m.selectedLab()
-	if !ok || l.Running {
-		return false
-	}
-	for _, other := range m.labs {
-		if other.Running {
-			return false
-		}
-	}
-	return true
+	return ok && !l.Running
+}
+
+// labNotShown is true for a running lab that the chain panels do not
+// follow, which takes more than one running lab.
+func labNotShown(m *Model) bool {
+	l, ok := m.selectedLab()
+	return ok && l.Running && l.Name != m.streamLab
 }
 
 // scopes lists the active scopes, most specific first.
@@ -685,6 +685,7 @@ func init() {
 		actPageUp:         func(m *Model) tea.Cmd { return m.move(-m.pageSize()) },
 		actPageDown:       func(m *Model) tea.Cmd { return m.move(m.pageSize()) },
 		actFollow:         (*Model).toggleFollow,
+		actLabShow:        (*Model).showLab,
 		actWrap:           func(m *Model) tea.Cmd { m.logs.wrap = !m.logs.wrap; return nil },
 		actClose:          (*Model).closeOverlay,
 		actConfirm:        (*Model).confirmRun,

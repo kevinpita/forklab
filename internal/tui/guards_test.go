@@ -168,3 +168,74 @@ func TestStoppedLabDropsChainData(t *testing.T) {
 		t.Fatal("chain data of a stopped lab still shown")
 	}
 }
+
+// With several labs running the CLI has no default lab, so the TUI follows
+// one of them, names it in every command about a chain, and lets the user
+// move to another one.
+func TestSeveralRunningLabsFollowOneAndNameIt(t *testing.T) {
+	m := loadedModel(t, buildTheme("ansi", true))
+	m.w, m.h = 140, 40
+	labs := func(data string) {
+		m.loads[loadLabs].seq++
+		m.Update(resultMsg{kind: loadLabs, seq: m.loads[loadLabs].seq, res: Result{Data: []byte(data)}})
+	}
+	const two = `[{"name":"demo","mode":"fresh","validators":2,"running":true},{"name":"other","mode":"fresh","validators":2,"running":true},{"name":"third","mode":"fresh","validators":2,"running":false}]`
+	if got := m.forLab(Command{"node", "list"}).String(); got != "forklab node list --json" {
+		t.Fatalf("one running lab: %q, want the command without --lab", got)
+	}
+	labs(two)
+	if m.streamLab != "demo" || m.status == nil {
+		t.Fatalf("followed lab %q, status %+v; want demo kept with its status", m.streamLab, m.status)
+	}
+	for _, c := range []struct {
+		cmd  Command
+		want string
+	}{
+		{Command{"node", "list"}, "forklab node list --lab demo --json"},
+		{Command{"status", "-w"}, "forklab status -w --lab demo --json"},
+		{Command{"exec", "--", "q", "bank", "total"}, "forklab exec --lab demo --json -- q bank total"},
+		{Command{"upgrade", "recover", "--lab", "other", "--previous"}, "forklab upgrade recover --lab other --previous --json"},
+		{Command{"lab", "list"}, "forklab lab list --json"},
+		{Command{"lab", "down", "other"}, "forklab lab down other --json"},
+	} {
+		if got := m.forLab(c.cmd).String(); got != c.want {
+			t.Errorf("forLab(%v) = %q, want %q", []string(c.cmd), got, c.want)
+		}
+	}
+	press(m, "s")
+	if m.overlay != overlayConfirm || m.pending.cmd.String() != "forklab node stop 0 --lab demo --json" {
+		t.Fatalf("s on the Nodes panel: overlay %v pending %+v", m.overlay, m.pending)
+	}
+	press(m, "esc")
+
+	// A stopped lab starts while others run, and f moves the panels.
+	press(m, "6")
+	press(m, "j")
+	if v := ansi.Strip(m.render()); !strings.Contains(v, "The other panels show demo. Press f to show this one.") || strings.Contains(v, "usage") {
+		t.Fatalf("Labs panel on the lab that is not shown:\n%s", v)
+	}
+	press(m, "f")
+	if m.streamLab != "other" || m.status != nil || m.nodes != nil {
+		t.Fatalf("after f: followed %q, status %+v, nodes %+v; want other and nothing of demo", m.streamLab, m.status, m.nodes)
+	}
+	if got := m.forLab(Command{"gov", "list"}).String(); got != "forklab gov list --lab other --json" {
+		t.Errorf("after f: %q", got)
+	}
+	if labNotShown(m) {
+		t.Error("f still offered on the lab the panels show")
+	}
+	press(m, "j")
+	if !labCanStart(m) {
+		t.Fatal("u disabled for a stopped lab while other labs run")
+	}
+
+	// When the followed lab stops, the panels move to the one left, and
+	// the commands lose --lab again.
+	labs(`[{"name":"demo","mode":"fresh","validators":2,"running":true},{"name":"other","mode":"fresh","validators":2,"running":false}]`)
+	if m.streamLab != "demo" || m.several {
+		t.Fatalf("after other stopped: followed %q, several %v", m.streamLab, m.several)
+	}
+	if got := m.forLab(Command{"node", "list"}).String(); got != "forklab node list --json" {
+		t.Errorf("one lab left: %q, want the command without --lab", got)
+	}
+}

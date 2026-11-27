@@ -498,7 +498,8 @@ func (m *Model) syncForm() tea.Cmd {
 	}
 	id, run, ctx := f.id, m.run, m.ctx
 	return f.sync(func(c Command) tea.Cmd {
-		return func() tea.Msg { return formOptionsMsg{form: id, key: c.String(), res: run.Run(ctx, c)} }
+		key, c := c.String(), m.forLab(c)
+		return func() tea.Msg { return formOptionsMsg{form: id, key: key, res: run.Run(ctx, c)} }
 	})
 }
 
@@ -748,7 +749,7 @@ func (m *Model) formTail(inner int) []string {
 	f, th := m.form, m.th
 	label := ansi.Truncate("─ Command preview ", inner, "")
 	out := []string{th.Dim.Render(label) + th.Border.Render(strings.Repeat("─", max(inner-ansi.StringWidth(label), 0)))}
-	cmd := f.command().String()
+	cmd := m.forLab(f.command()).String()
 	if f.running != nil {
 		cmd = f.running.String()
 	}

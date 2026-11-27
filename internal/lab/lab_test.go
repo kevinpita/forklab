@@ -57,8 +57,15 @@ func TestLabYAMLRoundTrip(t *testing.T) {
 	}
 	// A lab without the newer settings is written as an earlier forklab
 	// wrote it, which rejects fields it does not know.
-	if data, _ := os.ReadFile(filepath.Join(dir, configFile)); strings.Contains(string(data), "cosmovisor") || strings.Contains(string(data), "runtime") {
+	if data, _ := os.ReadFile(filepath.Join(dir, configFile)); strings.Contains(string(data), "cosmovisor") || strings.Contains(string(data), "runtime") || strings.Contains(string(data), "port_offset") {
 		t.Errorf("lab.yaml of a plain lab carries a newer setting:\n%s", data)
+	}
+	want.PortOffset = 1000
+	if err := Save(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Load(dir); err != nil || got.PortOffset != 1000 {
+		t.Errorf("port offset after a round trip: %d, %v; want 1000", got.PortOffset, err)
 	}
 }
 
@@ -104,7 +111,7 @@ accounts:
 	if c.Name != "demo" || c.Mode != ModeFork || c.ChainID != "xrplevm_1440000-1" || c.Version != "11.1.1" || c.Validators != 1 || c.CreatedAt.IsZero() ||
 		c.Profile.Name != "xrplevm" || c.Fork == nil || c.Fork.Source != "polkachu" || c.Fork.Archive != "/cache/snap.tar.lz4" || c.Fork.Height != 100 ||
 		c.Nodes[0].Name != "node0" || c.Nodes[0].Version != "11.1.1" || c.Nodes[0].NodeID == "" || c.Nodes[0].Operator != "ethmvaloper1x" || c.Nodes[0].RPCPort() != 26657 ||
-		c.Accounts[0].Name != "val0" || c.Accounts[0].Address == "" || c.Cosmovisor != nil {
+		c.Accounts[0].Name != "val0" || c.Accounts[0].Address == "" || c.Cosmovisor != nil || c.PortOffset != 0 {
 		t.Errorf("an earlier lab.yaml loaded as %+v", c)
 	}
 }
@@ -181,7 +188,8 @@ func TestCreateFailsOnABusyPortBeforeResolvingTheBinary(t *testing.T) {
 	p := builtinProfile(t, "simd")
 	p.Profile.ExtraPorts = map[string]map[string]int{"app.toml": {"custom.address": busy}}
 	l := Labs{Dir: t.TempDir()}
-	_, _, err = l.Create(context.Background(), CreateInput{Name: "demo", Profile: p, Validators: 1, Binary: failBinary(t)})
+	// Without a port offset the lab would move to the next free block.
+	_, _, err = l.Create(context.Background(), CreateInput{Name: "demo", Profile: p, Validators: 1, Binary: failBinary(t), PortOffset: new(int)})
 	if err == nil || !strings.Contains(err.Error(), "custom.address") {
 		t.Fatalf("err = %v, want the busy port named", err)
 	}

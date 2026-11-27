@@ -11,7 +11,8 @@ work by rewriting genesis JSON and by driving the chain binary and the
 CometBFT RPC. Chain differences live in profiles, so the core has no chain
 specific code.
 
-forklab runs one lab at a time. Many labs and profiles can exist on disk.
+Several labs can run at the same time, each on its own ports. forklab
+connects nothing between them: it sets up no relayer and no IBC channel.
 
 ## Pages
 

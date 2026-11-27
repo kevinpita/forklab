@@ -34,7 +34,7 @@ type labEnv struct {
 }
 
 func labRefFlag(cmd *cobra.Command, ref *string) {
-	cmd.PersistentFlags().StringVar(ref, "lab", "", "lab name or directory (default: the running lab, else the only lab)")
+	cmd.PersistentFlags().StringVar(ref, "lab", "", "lab name or directory (default: the only running lab, else the only lab)")
 }
 
 // openLab loads the lab --lab resolves to, with a client for every node.

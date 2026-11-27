@@ -8,7 +8,7 @@ fee_denom: axrp
 gas_prices: 800000000000axrp
 block_time: 1s
 export_args: ["--chain-id", "{chain_id}"]
-extra_ports:              # config keys offset by i*100 per node
+extra_ports:              # config keys offset by i*100 per node, plus the lab's port offset
   app.toml:
     json-rpc.address: 8545
     json-rpc.ws-address: 8546

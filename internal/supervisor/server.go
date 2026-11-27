@@ -69,10 +69,10 @@ type supervisor struct {
 	wg   sync.WaitGroup
 }
 
-// Run is the supervisor process: it takes supervisor.lock and active.lock,
-// adopts live nodes, and serves the API until ctx ends or a down or exit
-// request arrives. It returns ErrAlreadyRunning when this lab already has a
-// supervisor and ErrLabActive when another lab is running.
+// Run is the supervisor process: it takes supervisor.lock, adopts live
+// nodes, and serves the API until ctx ends or a down or exit request
+// arrives. It returns ErrAlreadyRunning when this lab already has a
+// supervisor. Other labs' supervisors run next to it.
 func Run(ctx context.Context, opts Options) error {
 	labDir, err := filepath.Abs(opts.LabDir)
 	if err != nil {
@@ -93,15 +93,6 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	defer func() { _ = lock.Close() }()
 	if err := writeLockContent(lock, strconv.Itoa(os.Getpid())); err != nil {
-		return err
-	}
-
-	active, err := s.claimActive(labDir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = active.Close() }()
-	if err := writeLockContent(active, labDir); err != nil {
 		return err
 	}
 
@@ -184,19 +175,6 @@ func (p Paths) CheckSock() error {
 		return fmt.Errorf("socket path %s is %d bytes; unix sockets allow at most %d, move the lab to a shorter path", p.Sock(), len(p.Sock()), maxSockPath)
 	}
 	return nil
-}
-
-// claimActive takes active.lock, retrying briefly because a client's
-// pre-flight check may hold it for an instant.
-func (s *supervisor) claimActive(labDir string) (*os.File, error) {
-	deadline := time.Now().Add(time.Second)
-	for {
-		f, err := lockActive(labDir)
-		if !errors.Is(err, errLocked) || time.Now().After(deadline) {
-			return f, err
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
 }
 
 func (s *supervisor) accept(ln net.Listener) {

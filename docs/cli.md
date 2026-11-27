@@ -26,7 +26,40 @@ run `forklab gov list` again after that to see it as `PASSED`.
 ## Choosing the lab
 
 Commands that act on a running lab take `--lab <name>` (a lab name or
-directory). Without it they use the running lab, or the only lab on disk.
+directory). Without it they use the lab that runs when exactly one does, or
+the only lab on disk when none runs.
+
+Several labs can run at the same time. A command without `--lab` is then a
+usage error with exit code 2 that names the running labs:
+
+```console
+$ forklab status
+Error: --lab is required when several labs are running: demo, next
+Run with --help for usage.
+```
+
+For this rule a lab runs from `lab up` to `lab down`, which is while its
+supervisor runs, also when every node is stopped or halted for an upgrade.
+`lab list` shows the state of each lab and the RPC port of its node 0.
+
+## Ports of a lab
+
+`lab create` gives a lab its ports and records them in the lab's `lab.yaml`.
+They never change afterwards. The first lab gets the default ports: 26656
+(P2P), 26657 (RPC), 6060 (pprof), 1317 (API), 9090 (gRPC), 9091 (gRPC-web,
+when the chain has it), and the profile's `extra_ports`, plus 100 per node.
+A later lab gets the same ports plus an offset: the first multiple of 1000
+at which no port belongs to another lab on disk, running or not, and nothing
+listens on any of them. The second lab therefore normally has its RPC on
+27657. `--port-offset <N>` chooses the offset instead, and then `lab create`
+fails when one of the ports is not free. `lab show` prints the offset and
+every port, and `port_offset` and `nodes[].ports` hold them in
+`lab show --json` and `lab list --json`.
+
+A lab created by a forklab without port offsets keeps the ports it has.
+Two labs under two forklab homes (`FORKLAB_HOME`) do not see each other's
+records: only the check for a listening port keeps them apart, so create the
+second one while the first runs, or pass `--port-offset`.
 
 For tab completion and the `fl`, `flab`, and `flogs` helpers, see
 [shell integration](shell.md).
@@ -46,10 +79,10 @@ For tab completion and the `fl`, `flab`, and `flogs` helpers, see
 | `binary fetch <version> --profile <p>` | Download or build a binary into the cache |
 | `binary build <version> --profile <p>` | Rebuild a `git` or `src` binary |
 | `binary list` | List cached binaries |
-| `lab create <name> --profile <p> --version <v>` | Create a fresh lab, or a forked one with `--fork`; `--cosmovisor` runs the nodes under cosmovisor, `--runtime docker` in containers |
-| `lab list` | List labs |
-| `lab show <name>` | Show nodes, ports, and keys (`--show-mnemonics` for mnemonics) |
-| `lab up <name>` | Start the supervisor and nodes and wait for blocks |
+| `lab create <name> --profile <p> --version <v>` | Create a fresh lab, or a forked one with `--fork`; `--cosmovisor` runs the nodes under cosmovisor, `--runtime docker` in containers, `--port-offset` chooses the ports |
+| `lab list` | List labs with their state and the RPC port of node 0 |
+| `lab show <name>` | Show nodes, the port offset and ports, and keys (`--show-mnemonics` for mnemonics) |
+| `lab up <name>` | Start the supervisor and nodes and wait for blocks, also while other labs run |
 | `lab down <name>` | Stop the nodes and the supervisor; fails with `nodes [...] still run after the lab was taken down` when a node process could not be ended |
 | `lab pause <name> --height <H>` | Freeze at committed application height H while keeping query RPC available |
 | `lab resume <name>` | Restore normal node arguments and verify commits resume |

@@ -166,8 +166,7 @@ const readyTimeout = 5 * time.Second
 const respawnDelay = 100 * time.Millisecond
 
 // EnsureRunning returns a client for labDir's supervisor, spawning one
-// detached when none answers. Another lab holding active.lock is an error
-// naming that lab.
+// detached when none answers.
 func EnsureRunning(ctx context.Context, labDir string, spawn Spawner) (*Client, error) {
 	labDir, err := filepath.Abs(labDir)
 	if err != nil {
@@ -175,11 +174,6 @@ func EnsureRunning(ctx context.Context, labDir string, spawn Spawner) (*Client, 
 	}
 	if c, err := Dial(labDir); err == nil {
 		return c, nil
-	}
-	if f, err := lockActive(labDir); err == nil {
-		_ = f.Close()
-	} else if !errors.Is(err, errLocked) {
-		return nil, err
 	}
 	paths := Paths{labDir}
 	start := func() (<-chan error, error) {
