@@ -22,7 +22,9 @@ terminal UI, so you can rehearse a chain upgrade before it happens for real.
 
 It runs stock chain binaries and never patches the chain. Chain differences
 live in [profiles](docs/profiles.md), and two ship built in: `simd` (the
-Cosmos SDK example chain) and `xrplevm` (XRPL EVM, binary `exrpd`).
+Cosmos SDK example chain) and `xrplevm` (XRPL EVM, binary `exrpd`). For
+another chain, `forklab profile import <chain>` writes a profile from its
+[chain registry](https://github.com/cosmos/chain-registry) entry.
 
 ## Features
 

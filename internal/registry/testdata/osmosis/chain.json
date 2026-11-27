@@ -1,0 +1,78 @@
+{
+  "$schema": "../chain.schema.json",
+  "chain_name": "osmosis",
+  "chain_type": "cosmos",
+  "chain_id": "osmosis-1",
+  "network_type": "mainnet",
+  "status": "live",
+  "pretty_name": "Osmosis",
+  "daemon_name": "osmosisd",
+  "node_home": "$HOME/.osmosisd",
+  "bech32_prefix": "osmo",
+  "key_algos": [
+    "secp256k1"
+  ],
+  "slip44": 118,
+  "fees": {
+    "fee_tokens": [
+      {
+        "denom": "uosmo",
+        "fixed_min_gas_price": 0.03,
+        "low_gas_price": 0.03,
+        "average_gas_price": 0.1,
+        "high_gas_price": 0.16
+      },
+      {
+        "denom": "factory/osmo10pk4crey8fpdyqd62rsau0y02e3rk055w5u005ah6ly7k849k5tsf72x40/alloyed/allDOGE"
+      }
+    ]
+  },
+  "staking": {
+    "staking_tokens": [
+      {
+        "denom": "uosmo"
+      }
+    ],
+    "lock_duration": {
+      "time": "1209600s"
+    }
+  },
+  "codebase": {
+    "git_repo": "https://github.com/osmosis-labs/osmosis",
+    "recommended_version": "31.0.0",
+    "compatible_versions": [
+      "31.0.0"
+    ],
+    "tag": "v31.0.0",
+    "binaries": {
+      "linux/amd64": "https://github.com/osmosis-labs/osmosis/releases/download/v31.0.0/osmosisd-31.0.0-linux-amd64?checksum=d435408b845e79a2594594a315d9d22797fdbb7871a5936df68f51f0df557957",
+      "linux/arm64": "https://github.com/osmosis-labs/osmosis/releases/download/v31.0.0/osmosisd-31.0.0-linux-arm64?checksum=b5c44e74c4dc484f8492d10a24fcd3f75a43dccaa40ab083662741beeeaa20cc"
+    },
+    "sdk": {
+      "type": "cosmos",
+      "version": "0.50.14",
+      "repo": "https://github.com/osmosis-labs/cosmos-sdk",
+      "tag": "v0.50.14-v30-osmo"
+    }
+  },
+  "snapshots": [
+    {
+      "provider": "Osmosis",
+      "url": "https://snapshots.osmosis.zone",
+      "type": "pruned",
+      "compression": "lz4"
+    },
+    {
+      "provider": "Polkachu",
+      "url": "https://polkachu.com/tendermint_snapshots/osmosis",
+      "type": "pruned",
+      "compression": "lz4"
+    },
+    {
+      "provider": "Crouton Digital",
+      "url": "https://storage.crouton.digital/mainnet/osmosis/snapshots/osmosis_latest.tar.lz4",
+      "type": "pruned",
+      "compression": "lz4"
+    }
+  ]
+}

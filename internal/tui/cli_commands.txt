@@ -31,6 +31,7 @@ node stop
 profile create
 profile delete
 profile edit
+profile import
 profile list
 profile show
 profile validate

@@ -1,0 +1,56 @@
+{
+  "$schema": "../chain.schema.json",
+  "chain_name": "xrplevm",
+  "chain_type": "cosmos",
+  "chain_id": "xrplevm_1440000-1",
+  "network_type": "mainnet",
+  "status": "live",
+  "pretty_name": "XRPL EVM",
+  "daemon_name": "exrpd",
+  "node_home": "~/.exrpd",
+  "bech32_prefix": "ethm",
+  "key_algos": [
+    "ethsecp256k1"
+  ],
+  "slip44": 60,
+  "fees": {
+    "fee_tokens": [
+      {
+        "denom": "axrp",
+        "fixed_min_gas_price": 250000000,
+        "low_gas_price": 200000000000,
+        "average_gas_price": 250000000000,
+        "high_gas_price": 400000000000
+      }
+    ]
+  },
+  "codebase": {
+    "git_repo": "https://github.com/xrplevm/node",
+    "recommended_version": "v8.0.0",
+    "compatible_versions": [
+      "v8.0.0"
+    ],
+    "tag": "v8.0.0",
+    "binaries": {
+      "linux/amd64": "https://github.com/xrplevm/node/releases/download/v8.0.0/node_8.0.0_Linux_amd64.tar.gz",
+      "linux/arm64": "https://github.com/xrplevm/node/releases/download/v8.0.0/node_8.0.0_Linux_arm64.tar.gz",
+      "darwin/amd64": "https://github.com/xrplevm/node/releases/download/v8.0.0/node_8.0.0_Darwin_amd64.tar.gz",
+      "darwin/arm64": "https://github.com/xrplevm/node/releases/download/v8.0.0/node_8.0.0_Darwin_arm64.tar.gz",
+      "windows/amd64": "https://github.com/xrplevm/node/releases/download/v8.0.0/node_8.0.0_Windows_amd64.zip"
+    },
+    "sdk": {
+      "type": "cosmos",
+      "repo": "https://github.com/xrplevm/cosmos-sdk",
+      "version": "v0.50.13",
+      "tag": "v0.50.13-xrplevm.2"
+    }
+  },
+  "snapshots": [
+    {
+      "provider": "Polkachu",
+      "url": "https://polkachu.com/tendermint_snapshots/xrp",
+      "type": "pruned",
+      "compression": "lz4"
+    }
+  ]
+}

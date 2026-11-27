@@ -1,0 +1,40 @@
+{
+  "$schema": "../versions.schema.json",
+  "chain_name": "xrplevm",
+  "versions": [
+    {
+      "name": "v7",
+      "tag": "v7.0.0",
+      "height": 0,
+      "recommended_version": "v7.0.0",
+      "compatible_versions": [
+        "v7.0.0"
+      ],
+      "binaries": {
+        "linux/amd64": "https://github.com/xrplevm/node/releases/download/v7.0.0/node_7.0.0_Linux_amd64.tar.gz",
+        "linux/arm64": "https://github.com/xrplevm/node/releases/download/v7.0.0/node_7.0.0_Linux_arm64.tar.gz",
+        "darwin/amd64": "https://github.com/xrplevm/node/releases/download/v7.0.0/node_7.0.0_Darwin_amd64.tar.gz",
+        "darwin/arm64": "https://github.com/xrplevm/node/releases/download/v7.0.0/node_7.0.0_Darwin_arm64.tar.gz",
+        "windows/amd64": "https://github.com/xrplevm/node/releases/download/v7.0.0/node_7.0.0_Windows_amd64.zip"
+      },
+      "next_version_name": "v7"
+    },
+    {
+      "name": "v8",
+      "tag": "v8.0.0",
+      "height": 497000,
+      "recommended_version": "v8.0.0",
+      "compatible_versions": [
+        "v8.0.0"
+      ],
+      "binaries": {
+        "linux/amd64": "https://github.com/xrplevm/node/releases/download/v8.0.0/node_8.0.0_Linux_amd64.tar.gz",
+        "linux/arm64": "https://github.com/xrplevm/node/releases/download/v8.0.0/node_8.0.0_Linux_arm64.tar.gz",
+        "darwin/amd64": "https://github.com/xrplevm/node/releases/download/v8.0.0/node_8.0.0_Darwin_amd64.tar.gz",
+        "darwin/arm64": "https://github.com/xrplevm/node/releases/download/v8.0.0/node_8.0.0_Darwin_arm64.tar.gz",
+        "windows/amd64": "https://github.com/xrplevm/node/releases/download/v8.0.0/node_8.0.0_Windows_amd64.zip"
+      },
+      "next_version_name": "v8"
+    }
+  ]
+}

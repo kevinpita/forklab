@@ -1,0 +1,53 @@
+{
+  "$schema": "../chain.schema.json",
+  "chain_name": "kava",
+  "chain_type": "cosmos",
+  "chain_id": "kava_2222-10",
+  "network_type": "mainnet",
+  "status": "live",
+  "pretty_name": "Kava",
+  "daemon_name": "kava",
+  "node_home": "$HOME/.kava",
+  "bech32_prefix": "kava",
+  "slip44": 459,
+  "fees": {
+    "fee_tokens": [
+      {
+        "denom": "ukava",
+        "low_gas_price": 0.05,
+        "average_gas_price": 0.1,
+        "high_gas_price": 0.25
+      }
+    ]
+  },
+  "staking": {
+    "staking_tokens": [
+      {
+        "denom": "ukava"
+      }
+    ]
+  },
+  "codebase": {
+    "git_repo": "https://github.com/kava-Labs/kava/",
+    "recommended_version": "v0.28.2",
+    "compatible_versions": [
+      "v0.28.0",
+      "v0.28.1",
+      "v0.28.2"
+    ]
+  },
+  "snapshots": [
+    {
+      "provider": "Polkachu",
+      "url": "https://polkachu.com/tendermint_snapshots/kava",
+      "type": "pruned",
+      "compression": "lz4"
+    },
+    {
+      "provider": "jjozzietech",
+      "url": "https://snapshots.jjozzietech.com.au:9443/kava/",
+      "type": "pruned",
+      "compression": "zstd"
+    }
+  ]
+}

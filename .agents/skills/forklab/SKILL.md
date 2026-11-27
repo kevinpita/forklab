@@ -16,6 +16,9 @@ description: "Use for any localnet or local chain work on Cosmos SDK chains: sta
    --json`. Establish the user's intended lab before changing state if the
    target is ambiguous. Use an explicit positional lab or `--lab` on each
    lab operation. For lab creation, establish the destination name and profile.
+   When the chain has no profile, `profile import <chain> --json` writes one
+   from the cosmos/chain-registry entry. Read `todo`, `upgrade_names`, and
+   each `guess` source in its result before `lab create`.
 4. Read the guide's linked topic for the task when available. Inspect current
    state and choose the operation that matches the request, including whether a
    proposal needs a draft, an export, or submission. For recovery, read

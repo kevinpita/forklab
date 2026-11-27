@@ -1,0 +1,56 @@
+{
+  "$schema": "../chain.schema.json",
+  "chain_name": "noble",
+  "chain_type": "cosmos",
+  "chain_id": "noble-1",
+  "network_type": "mainnet",
+  "status": "live",
+  "pretty_name": "Noble",
+  "daemon_name": "nobled",
+  "node_home": "$HOME/.noble",
+  "bech32_prefix": "noble",
+  "key_algos": [
+    "secp256k1"
+  ],
+  "slip44": 118,
+  "fees": {
+    "fee_tokens": [
+      {
+        "denom": "uusdc",
+        "fixed_min_gas_price": 0.1,
+        "low_gas_price": 0.1,
+        "average_gas_price": 0.1,
+        "high_gas_price": 0.2
+      },
+      {
+        "denom": "ibc/EF48E6B1A1A19F47ECAEA62F5670C37C0580E86A9E88498B7E393EB6F49F33C0",
+        "fixed_min_gas_price": 0.02,
+        "low_gas_price": 0.02,
+        "average_gas_price": 0.02,
+        "high_gas_price": 0.02
+      }
+    ]
+  },
+  "codebase": {
+    "git_repo": "https://github.com/strangelove-ventures/noble",
+    "recommended_version": "v6.0.0",
+    "compatible_versions": [
+      "v6.0.0"
+    ],
+    "tag": "v6.0.0",
+    "sdk": {
+      "type": "cosmos",
+      "repo": "https://github.com/noble-assets/cosmos-sdk",
+      "version": "v0.45.16",
+      "tag": "v0.45.16-send-restrictions"
+    }
+  },
+  "snapshots": [
+    {
+      "provider": "Polkachu",
+      "url": "https://polkachu.com/tendermint_snapshots/noble",
+      "type": "pruned",
+      "compression": "lz4"
+    }
+  ]
+}

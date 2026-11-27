@@ -38,6 +38,7 @@ For tab completion and the `fl`, `flab`, and `flogs` helpers, see
 | `completion <bash\|zsh\|fish\|powershell>` | Print a completion script |
 | `shell init <bash\|zsh\|fish>` | Print completions and shell helpers |
 | `profile create <name>` | Create a user profile from flags, optionally cloning one with `--from` |
+| `profile import <chain>` | Create a user profile from a cosmos/chain-registry entry, and report the source of every field |
 | `profile edit <name>` | Change profile fields; editing a built-in saves a user copy |
 | `profile validate <file\|name>` | Validate a profile file or a stored profile |
 | `profile list` | List user and built-in profiles |

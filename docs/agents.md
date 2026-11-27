@@ -63,6 +63,13 @@ started through `exec` can have its own interaction requirements.
 
 ## Choose the operation
 
+For a chain without a profile, `profile import <chain> --json` writes one from
+the chain's cosmos/chain-registry entry. Read `fields`, `todo`, and
+`upgrade_names` in its `data`: a `guess` source and every `todo` entry are
+not registry data, and a version with `match: false` needs
+`upgrade schedule --name`. See
+[import from the chain registry](profiles.md#import-from-the-chain-registry).
+
 For a new lab, inspect the profile and binary source before `lab create`.
 A fresh lab builds genesis. `lab create --fork` imports snapshot state and
 replaces the validator set. Follow [profiles](profiles.md) and
