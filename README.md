@@ -45,7 +45,7 @@ Cosmos SDK example chain) and `xrplevm` (XRPL EVM, binary `exrpd`).
 
 ## Install
 
-With Go 1.27 or later:
+With Go 1.27.3 or later:
 
 ```sh
 go install github.com/kevinpita/forklab/cmd/forklab@latest
@@ -56,7 +56,7 @@ Or download a release archive for Linux or macOS (amd64 or arm64) from the
 against `checksums.txt`, and put `forklab` on your `PATH`:
 
 ```sh
-tar xzf forklab_0.1.0_linux_amd64.tar.gz
+tar xzf forklab_0.2.0_linux_amd64.tar.gz
 install forklab ~/.local/bin/
 forklab version
 ```
