@@ -64,25 +64,8 @@ func (v submitView) WriteHuman(w io.Writer) error {
 	return votesView(v.Votes).WriteHuman(w)
 }
 
-type proposalFlags struct {
-	template  string
-	title     string
-	summary   string
-	metadata  string
-	deposit   string
-	expedited bool
-	// upgrade
-	name   string
-	height int64
-	info   string
-	// params
-	module  string
-	msgType string
-	set     []string
-}
-
 func newGovSubmitCmd(a *app, ref *string) *cobra.Command {
-	var f proposalFlags
+	var f chain.ProposalTemplate
 	var autoVote bool
 	var savePath string
 	var force bool
@@ -95,11 +78,11 @@ func newGovSubmitCmd(a *app, ref *string) *cobra.Command {
 			"the validator operators and gov in a fresh lab, gov alone in a fork.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if (len(args) == 1) == (f.template != "") {
+			if (len(args) == 1) == (f.Template != "") {
 				return output.Usagef("give a proposal file or --template, not both")
 			}
-			if err := f.validate(); err != nil {
-				return err
+			if err := f.Validate("--"); err != nil {
+				return output.Usage(err)
 			}
 			if cmd.Flags().Changed("output") {
 				if savePath == "" {
@@ -128,41 +111,13 @@ func newGovSubmitCmd(a *app, ref *string) *cobra.Command {
 				}
 				return a.print(cmd, proposalSaved{savePath})
 			}
-			var hash string
-			var warnings []string
-			if f.template == "upgrade" {
-				warn, err := upgradeWarning(ctx, c, rpc, e.profile.BlockTime, f)
-				if err != nil {
-					return err
-				}
-				if warn != "" {
-					warnings = append(warnings, warn)
-				}
-			}
+			file := ""
 			if len(args) == 1 {
-				hash, err = c.Broadcast(ctx, govKey, "gov", "submit-proposal", args[0])
-			} else {
-				var p chain.ProposalFile
-				if p, err = buildProposal(ctx, c, f); err != nil {
-					return err
-				}
-				hash, err = c.SubmitProposal(ctx, govKey, p)
+				file = args[0]
 			}
+			v, err := submitProposal(ctx, e, c, rpc, file, f, autoVote)
 			if err != nil {
 				return err
-			}
-			tx, err := waitTx(ctx, rpc, hash)
-			if err != nil {
-				return err
-			}
-			v := submitView{Tx: tx, Warnings: warnings}
-			if v.ProposalID, err = chain.ProposalID(tx); err != nil {
-				return err
-			}
-			if autoVote {
-				if v.Votes, err = voteAll(ctx, c, rpc, autoVoters(e.cfg), v.ProposalID, "yes"); err != nil {
-					return fmt.Errorf("proposal %d submitted, but voting failed: %w", v.ProposalID, err)
-				}
 			}
 			return a.print(cmd, v)
 		},
@@ -170,48 +125,73 @@ func newGovSubmitCmd(a *app, ref *string) *cobra.Command {
 	fl := cmd.Flags()
 	fl.StringVar(&savePath, "output", "", "save the template to a JSON file without submitting or voting")
 	fl.BoolVar(&force, "force", false, "replace the output file atomically")
-	fl.StringVar(&f.template, "template", "", "build the proposal: text, upgrade, or params")
-	fl.StringVar(&f.title, "title", "", "proposal title (default per template)")
-	fl.StringVar(&f.summary, "summary", "", "proposal summary (default: the title)")
-	fl.StringVar(&f.metadata, "metadata", "", "proposal metadata (default: the title)")
-	fl.StringVar(&f.deposit, "deposit", "", "deposit (default: the chain's minimum)")
-	fl.BoolVar(&f.expedited, "expedited", false, "submit as an expedited proposal")
-	fl.StringVar(&f.name, "name", "", "upgrade: plan name")
-	fl.Int64Var(&f.height, "height", 0, "upgrade: plan height")
-	fl.StringVar(&f.info, "info", "", "upgrade: plan info")
-	fl.StringVar(&f.module, "module", "", "params: module whose params change, such as staking")
-	fl.StringVar(&f.msgType, "msg-type", "", "params: MsgUpdateParams type URL (default: /cosmos.<module>.v1beta1.MsgUpdateParams)")
-	fl.StringArrayVar(&f.set, "set", nil, "params: key=value to change, repeatable; value is JSON or a string")
+	fl.StringVar(&f.Template, "template", "", "build the proposal: text, upgrade, or params")
+	fl.StringVar(&f.Title, "title", "", "proposal title (default per template)")
+	fl.StringVar(&f.Summary, "summary", "", "proposal summary (default: the title)")
+	fl.StringVar(&f.Metadata, "metadata", "", "proposal metadata (default: the title)")
+	fl.StringVar(&f.Deposit, "deposit", "", "deposit (default: the chain's minimum)")
+	fl.BoolVar(&f.Expedited, "expedited", false, "submit as an expedited proposal")
+	fl.StringVar(&f.Name, "name", "", "upgrade: plan name")
+	fl.Int64Var(&f.Height, "height", 0, "upgrade: plan height")
+	fl.StringVar(&f.Info, "info", "", "upgrade: plan info")
+	fl.StringVar(&f.Module, "module", "", "params: module whose params change, such as staking")
+	fl.StringVar(&f.MsgType, "msg-type", "", "params: MsgUpdateParams type URL (default: /cosmos.<module>.v1beta1.MsgUpdateParams)")
+	fl.StringArrayVar(&f.Set, "set", nil, "params: key=value to change, repeatable; value is JSON or a string")
 	fl.BoolVar(&autoVote, "auto-vote", false, "vote yes from every lab key that can pass the proposal")
 	return cmd
 }
 
-// validate checks the template flags before anything talks to the chain.
-func (f proposalFlags) validate() error {
-	switch f.template {
-	case "", "text":
-	case "upgrade":
-		if f.name == "" || f.height <= 0 {
-			return output.Usagef("--template upgrade needs --name and --height")
+// submitProposal broadcasts the submission document in file, or the proposal
+// f builds when file is empty, from the gov key. autoVote then votes yes
+// from every lab key that can pass it. The view has what happened before an
+// error.
+func submitProposal(ctx context.Context, e labEnv, c chain.CLI, rpc *chain.Client, file string, f chain.ProposalTemplate, autoVote bool) (submitView, error) {
+	var v submitView
+	var hash string
+	var err error
+	if f.Template == "upgrade" {
+		warn, err := upgradeWarning(ctx, c, rpc, e.profile.BlockTime, f)
+		if err != nil {
+			return v, err
 		}
-	case "params":
-		if f.module == "" || len(f.set) == 0 {
-			return output.Usagef("--template params needs --module and at least one --set")
+		if warn != "" {
+			v.Warnings = append(v.Warnings, warn)
 		}
-	default:
-		return output.Usagef("--template %q: want text, upgrade, or params", f.template)
 	}
-	return nil
+	if file != "" {
+		hash, err = c.Broadcast(ctx, govKey, "gov", "submit-proposal", file)
+	} else {
+		var p chain.ProposalFile
+		if p, err = buildProposal(ctx, c, f); err != nil {
+			return v, err
+		}
+		hash, err = c.SubmitProposal(ctx, govKey, p)
+	}
+	if err != nil {
+		return v, err
+	}
+	if v.Tx, err = waitTx(ctx, rpc, hash); err != nil {
+		return v, err
+	}
+	if v.ProposalID, err = chain.ProposalID(v.Tx); err != nil {
+		return v, err
+	}
+	if autoVote {
+		if v.Votes, err = voteAll(ctx, c, rpc, autoVoters(e.cfg), v.ProposalID, "yes"); err != nil {
+			return v, fmt.Errorf("proposal %d submitted, but voting failed: %w", v.ProposalID, err)
+		}
+	}
+	return v, nil
 }
 
 // upgradeWarning is chain.CheckUpgradeHeight's complaint about the plan in f,
 // or empty. gov submit only warns; upgrade schedule refuses.
-func upgradeWarning(ctx context.Context, c chain.CLI, rpc *chain.Client, profileBlockTime time.Duration, f proposalFlags) (string, error) {
-	current, blockTime, voting, err := planWindow(ctx, c, rpc, profileBlockTime, f.expedited)
+func upgradeWarning(ctx context.Context, c chain.CLI, rpc *chain.Client, profileBlockTime time.Duration, f chain.ProposalTemplate) (string, error) {
+	current, blockTime, voting, err := planWindow(ctx, c, rpc, profileBlockTime, f.Expedited)
 	if err != nil {
 		return "", err
 	}
-	if err := chain.CheckUpgradeHeight(f.height, current, blockTime, voting); err != nil {
+	if err := chain.CheckUpgradeHeight(f.Height, current, blockTime, voting); err != nil {
 		return err.Error(), nil
 	}
 	return "", nil
@@ -219,10 +199,10 @@ func upgradeWarning(ctx context.Context, c chain.CLI, rpc *chain.Client, profile
 
 // buildProposal fills a template with the gov module authority and the
 // chain's minimum deposit.
-func buildProposal(ctx context.Context, c chain.CLI, f proposalFlags) (chain.ProposalFile, error) {
-	p := chain.ProposalFile{Messages: []any{}, Title: f.title, Summary: f.summary, Metadata: f.metadata, Deposit: f.deposit, Expedited: f.expedited}
+func buildProposal(ctx context.Context, c chain.CLI, f chain.ProposalTemplate) (chain.ProposalFile, error) {
+	p := chain.ProposalFile{Messages: []any{}, Title: f.Title, Summary: f.Summary, Metadata: f.Metadata, Deposit: f.Deposit, Expedited: f.Expedited}
 	authority := func() (string, error) { return c.ModuleAddress(ctx, "gov") }
-	switch f.template {
+	switch f.Template {
 	case "text":
 		p.Title = cmp.Or(p.Title, "text proposal")
 	case "upgrade":
@@ -230,14 +210,14 @@ func buildProposal(ctx context.Context, c chain.CLI, f proposalFlags) (chain.Pro
 		if err != nil {
 			return p, err
 		}
-		p.Messages = append(p.Messages, chain.SoftwareUpgradeMsg(auth, chain.Plan{Name: f.name, Height: f.height, Info: f.info}))
-		p.Title = cmp.Or(p.Title, "upgrade to "+f.name+" at height "+strconv.FormatInt(f.height, 10))
+		p.Messages = append(p.Messages, chain.SoftwareUpgradeMsg(auth, chain.Plan{Name: f.Name, Height: f.Height, Info: f.Info}))
+		p.Title = cmp.Or(p.Title, "upgrade to "+f.Name+" at height "+strconv.FormatInt(f.Height, 10))
 	case "params":
-		params, err := c.Params(ctx, f.module)
+		params, err := c.Params(ctx, f.Module)
 		if err != nil {
 			return p, err
 		}
-		for _, s := range f.set {
+		for _, s := range f.Set {
 			if err := chain.SetParam(params, s); err != nil {
 				return p, output.Usage(err)
 			}
@@ -246,14 +226,14 @@ func buildProposal(ctx context.Context, c chain.CLI, f proposalFlags) (chain.Pro
 		if err != nil {
 			return p, err
 		}
-		p.Messages = append(p.Messages, chain.UpdateParamsMsg(cmp.Or(f.msgType, chain.UpdateParamsMsgType(f.module)), auth, params))
-		p.Title = cmp.Or(p.Title, "update "+f.module+" params")
+		p.Messages = append(p.Messages, chain.UpdateParamsMsg(cmp.Or(f.MsgType, chain.UpdateParamsMsgType(f.Module)), auth, params))
+		p.Title = cmp.Or(p.Title, "update "+f.Module+" params")
 	}
 	p.Summary = cmp.Or(p.Summary, p.Title)
 	p.Metadata = cmp.Or(p.Metadata, p.Title)
 	if p.Deposit == "" {
 		var err error
-		if p.Deposit, err = minDeposit(ctx, c, f.expedited); err != nil {
+		if p.Deposit, err = minDeposit(ctx, c, f.Expedited); err != nil {
 			return p, err
 		}
 	}
@@ -318,17 +298,7 @@ func newGovVoteCmd(a *app, ref *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			from = dedupe(from)
-			for _, k := range from {
-				if _, ok := e.account(k); !ok {
-					return output.Usagef("--from %q is not a lab key (have %s)", k, e.accountNames())
-				}
-			}
-			c, rpc, err := e.liveCLI(cmd.Context())
-			if err != nil {
-				return err
-			}
-			votes, err := voteAll(cmd.Context(), c, rpc, from, id, args[1])
+			votes, err := castVotes(cmd.Context(), e, id, args[1], from)
 			if err != nil {
 				return err
 			}
@@ -337,6 +307,21 @@ func newGovVoteCmd(a *app, ref *string) *cobra.Command {
 	}
 	cmd.Flags().StringSliceVar(&from, "from", []string{govKey}, "lab keys that vote, comma separated")
 	return cmd
+}
+
+// castVotes votes option on proposal id from each of the lab keys in from.
+func castVotes(ctx context.Context, e labEnv, id uint64, option string, from []string) ([]voteResult, error) {
+	from = dedupe(from)
+	for _, k := range from {
+		if _, ok := e.account(k); !ok {
+			return nil, output.Usagef("--from %q is not a lab key (have %s)", k, e.accountNames())
+		}
+	}
+	c, rpc, err := e.liveCLI(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return voteAll(ctx, c, rpc, from, id, option)
 }
 
 type proposalList []chain.Proposal

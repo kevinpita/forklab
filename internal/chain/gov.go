@@ -149,3 +149,42 @@ func CheckUpgradeHeight(height, current int64, blockTime, votingPeriod time.Dura
 
 // VoteOptions maps the vote words forklab takes to the chain CLI's.
 var VoteOptions = map[string]string{"yes": "yes", "no": "no", "abstain": "abstain", "veto": "no_with_veto", "no_with_veto": "no_with_veto"}
+
+// ProposalTemplate describes a proposal forklab builds: text, a software
+// upgrade, or a module parameter change.
+type ProposalTemplate struct {
+	Template  string `yaml:"template,omitempty" json:"template,omitempty"`
+	Title     string `yaml:"title,omitempty" json:"title,omitempty"`
+	Summary   string `yaml:"summary,omitempty" json:"summary,omitempty"`
+	Metadata  string `yaml:"metadata,omitempty" json:"metadata,omitempty"`
+	Deposit   string `yaml:"deposit,omitempty" json:"deposit,omitempty"`
+	Expedited bool   `yaml:"expedited,omitempty" json:"expedited,omitempty"`
+	// upgrade
+	Name   string `yaml:"name,omitempty" json:"name,omitempty"`
+	Height int64  `yaml:"height,omitempty" json:"height,omitempty"`
+	Info   string `yaml:"info,omitempty" json:"info,omitempty"`
+	// params
+	Module  string   `yaml:"module,omitempty" json:"module,omitempty"`
+	MsgType string   `yaml:"msg_type,omitempty" json:"msg_type,omitempty"`
+	Set     []string `yaml:"set,omitempty" json:"set,omitempty"`
+}
+
+// Validate checks the template's fields before anything talks to the chain.
+// Its errors name each field with flag before it, so a command passes "--"
+// and its user reads flags, and a recipe passes "" and its user reads keys.
+func (t ProposalTemplate) Validate(flag string) error {
+	switch t.Template {
+	case "", "text":
+	case "upgrade":
+		if t.Name == "" || t.Height <= 0 {
+			return fmt.Errorf("%[1]stemplate upgrade needs %[1]sname and %[1]sheight", flag)
+		}
+	case "params":
+		if t.Module == "" || len(t.Set) == 0 {
+			return fmt.Errorf("%[1]stemplate params needs %[1]smodule and at least one %[1]sset", flag)
+		}
+	default:
+		return fmt.Errorf("%stemplate %q: want text, upgrade, or params", flag, t.Template)
+	}
+	return nil
+}

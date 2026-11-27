@@ -276,3 +276,72 @@ func TestOpeningAnotherRecipeRequiresExplicitDraftDiscard(t *testing.T) {
 		t.Fatal("explicit discard did not allow replacement")
 	}
 }
+
+func TestBuilderCreatesUpgradeGovAndNodeSteps(t *testing.T) {
+	m := loadedModel(t, buildTheme("ansi", true))
+	m.w, m.h = 140, 45
+	m.recipe = &recipeEditor{Path: "rehearsal.yaml", Steps: []map[string]any{}}
+	m.overlay = overlayRecipe
+	add := func(v map[string]string) {
+		t.Helper()
+		press(m, "a")
+		fill(m.form, v)
+		_ = m.formSubmit()
+		if m.overlay != overlayRecipe {
+			t.Fatalf("form %v rejected: %v", v, m.form.err)
+		}
+	}
+	press(m, "a")
+	fill(m.form, map[string]string{"action": "upgrade", "up_version": "11.2.0", "up_in": "45", "up_height": "90"})
+	_ = m.formSubmit()
+	if m.overlay != overlayForm || len(m.recipe.Steps) != 0 {
+		t.Fatal("accepted an upgrade with both a height and a block count")
+	}
+	press(m, "esc")
+	add(map[string]string{"action": "upgrade", "id": "up", "up_version": "{{ .vars.target }}", "up_in": "45", "up_no_auto_swap": "true"})
+	add(map[string]string{"action": "node", "node_action": "restart", "node_target": "0", "node_binary": "11.2.0"})
+	add(map[string]string{"action": "gov", "gov_op": "submit", "gov_source": "params", "gov_module": "staking", "gov_set": "max_validators=50 'bond_denom=a b'", "gov_auto_vote": "true"})
+	add(map[string]string{"action": "gov", "gov_op": "vote", "gov_proposal": "{{ .steps.prop.proposal_id }}", "gov_option": "no", "gov_from": "val0 gov"})
+	add(map[string]string{"action": "gov", "gov_op": "submit", "gov_source": "file", "gov_file": "./proposal.json"})
+	want := []map[string]any{
+		{"id": "up", "upgrade": map[string]any{"version": "{{ .vars.target }}", "in": int64(45), "no_auto_swap": true}},
+		{"node": map[string]any{"action": "restart", "target": "0", "binary": "11.2.0"}},
+		{"gov": map[string]any{"submit": map[string]any{"template": "params", "module": "staking", "set": []string{"max_validators=50", "bond_denom=a b"}, "auto_vote": true}}},
+		{"gov": map[string]any{"vote": map[string]any{"proposal": "{{ .steps.prop.proposal_id }}", "option": "no", "from": []string{"val0", "gov"}}}},
+		{"gov": map[string]any{"submit": map[string]any{"file": "./proposal.json"}}},
+	}
+	if !reflect.DeepEqual(m.recipe.Steps, want) {
+		t.Fatalf("steps=%v", m.recipe.Steps)
+	}
+	view := strings.Join(m.recipeView(), "\n")
+	for _, text := range []string{"to {{ .vars.target }} in 45 blocks", "restart 0 on 11.2.0", "submit params proposal", "vote no on proposal", "submit ./proposal.json"} {
+		if !strings.Contains(view, text) {
+			t.Errorf("builder does not show %q:\n%s", text, view)
+		}
+	}
+}
+
+func TestEditingUpgradeGovAndNodeStepsKeepsEveryField(t *testing.T) {
+	document := `{"version":1,"steps":[
+		{"id":"up","timeout":"15m","upgrade":{"version":"11.2.0","height":120,"name":"v11.2.0","expedited":true,"no_wait":true}},
+		{"gov":{"submit":{"template":"upgrade","title":"t","summary":"s","metadata":"m","deposit":"1axrp","expedited":true,"name":"v2","height":90,"info":"i","auto_vote":true}}},
+		{"gov":{"submit":{"template":"params","module":"staking","msg_type":"/x.MsgUpdateParams","set":["a=1","b=\"two words\""]}}},
+		{"gov":{"submit":{"file":"p.json","auto_vote":true}}},
+		{"gov":{"vote":{"proposal":"3","option":"veto","from":["val0","gov"]}}},
+		{"at_height":30,"node":{"action":"restart","target":"all","binary":"/bin/exrpd","version":"11.2.0"}},
+		{"node":{"action":"kill","target":"1"}}]}`
+	m := loadedModel(t, buildTheme("ansi", true))
+	m.recipe = &recipeEditor{Path: "case.yaml", Existing: true, Busy: true}
+	m.recipeDone(Result{Cmd: Command{"runbook", "show", "case.yaml"}, Data: json.RawMessage(document)})
+	loaded := m.recipe.saveCommand()[4]
+	for i := range m.recipe.Steps {
+		_ = m.openForm(m.recipeStepSpec(i))
+		_ = m.formSubmit()
+		if m.overlay != overlayRecipe {
+			t.Fatalf("step %d: unchanged form did not submit: %v", i+1, m.form.err)
+		}
+	}
+	if saved := m.recipe.saveCommand()[4]; saved != loaded {
+		t.Fatalf("editing changed the recipe:\n got %s\nwant %s", saved, loaded)
+	}
+}

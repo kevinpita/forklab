@@ -144,6 +144,32 @@ func stepDescription(s map[string]any) string {
 		return "wait for manual resume"
 	case "resume":
 		return "resume the chain"
+	case "upgrade":
+		if up, ok := s[action].(map[string]any); ok {
+			if h, ok := up["height"]; ok {
+				return fmt.Sprintf("to %v at height %v", up["version"], h)
+			}
+			return fmt.Sprintf("to %v in %v blocks", up["version"], up["in"])
+		}
+	case "gov":
+		gov, _ := s[action].(map[string]any)
+		if vote, ok := gov["vote"].(map[string]any); ok {
+			return fmt.Sprintf("vote %v on proposal %v", vote["option"], vote["proposal"])
+		}
+		if submit, ok := gov["submit"].(map[string]any); ok {
+			if file, ok := submit["file"]; ok {
+				return "submit " + fmt.Sprint(file)
+			}
+			return fmt.Sprintf("submit %v proposal", submit["template"])
+		}
+	case "node":
+		if node, ok := s[action].(map[string]any); ok {
+			text := fmt.Sprintf("%v %v", node["action"], node["target"])
+			if binary, ok := node["binary"]; ok {
+				text += " on " + fmt.Sprint(binary)
+			}
+			return text
+		}
 	}
 	return ""
 }

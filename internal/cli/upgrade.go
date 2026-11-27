@@ -165,7 +165,11 @@ func newUpgradeScheduleCmd(a *app, ref *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return schedule(cmd, a, e, args[0], f)
+			v, err := schedule(cmd.Context(), a, cmd.ErrOrStderr(), e, args[0], f)
+			if err != nil {
+				return err
+			}
+			return a.print(cmd, v)
 		},
 	}
 	fl := cmd.Flags()
@@ -193,28 +197,30 @@ const pastPlanTimeout = 2 * time.Minute
 // handler ran and the chain went on.
 const pastPlanBlocks = 3
 
-func schedule(cmd *cobra.Command, a *app, e labEnv, version string, f scheduleFlags) error {
-	ctx := cmd.Context()
+// schedule runs upgrade schedule. The view has what happened before an
+// error: the registered plan, the proposal, the votes, and the nodes.
+func schedule(ctx context.Context, a *app, stderr io.Writer, e labEnv, version string, f scheduleFlags) (scheduleView, error) {
+	var v scheduleView
 	unlock, err := lockUpgrade(e.dir)
 	if err != nil {
-		return err
+		return v, err
 	}
 	defer unlock()
 	if f.height <= 0 && f.in <= 0 {
-		return output.Usagef("--height and --in must be positive")
+		return v, output.Usagef("--height and --in must be positive")
 	}
 	if !slices.ContainsFunc(e.cfg.Nodes, func(n lab.Node) bool { return n.Version != version }) {
-		return fmt.Errorf("every node already runs version %s", version)
+		return v, fmt.Errorf("every node already runs version %s", version)
 	}
-	bin, err := resolveBinary(ctx, a, cmd.ErrOrStderr(), e.profile, version, binary.Options{Reporter: f.reporter})
+	bin, err := resolveBinary(ctx, a, stderr, e.profile, version, binary.Options{Reporter: f.reporter})
 	if err != nil {
-		return err
+		return v, err
 	}
 	download := e.cfg.Cosmovisor != nil && e.cfg.Cosmovisor.Download && !f.noAutoSwap
 	if download && bin.Kind == binary.KindURL && (bin.ArtifactSHA256 == "" || bin.ArtifactEntry == "") {
 		// Cached before these were recorded: fetch it again.
-		if bin, err = resolveBinary(ctx, a, cmd.ErrOrStderr(), e.profile, version, binary.Options{Reporter: f.reporter, Rebuild: true}); err != nil {
-			return err
+		if bin, err = resolveBinary(ctx, a, stderr, e.profile, version, binary.Options{Reporter: f.reporter, Rebuild: true}); err != nil {
+			return v, err
 		}
 	}
 	// Cosmovisor looks the link up by the platform it runs on, and a
@@ -225,94 +231,94 @@ func schedule(cmd *cobra.Command, a *app, e labEnv, version string, f scheduleFl
 	}
 	info, err := upgradeInfo(bin, download, goos)
 	if err != nil {
-		return err
+		return v, err
 	}
 	if e.cfg.Runtime == lab.RuntimeDocker {
 		if err := (supervisor.Container{Image: e.cfg.Image}).Preflight(ctx, bin.Path); err != nil {
-			return err
+			return v, err
 		}
 	}
 	f.reporter.Emit("upgrade.prepare", "Checking upgrade window", taskprogress.Started)
 	c, rpc, err := e.liveCLI(ctx)
 	if err != nil {
-		return err
+		return v, err
 	}
 	if plan, err := c.UpgradePlan(ctx); err != nil {
-		return err
+		return v, err
 	} else if plan != nil {
-		return fmt.Errorf("upgrade %q is already scheduled at height %d; run forklab upgrade cancel first", plan.Name, plan.Height)
+		return v, fmt.Errorf("upgrade %q is already scheduled at height %d; run forklab upgrade cancel first", plan.Name, plan.Height)
 	}
 	sup, err := ensureSupervisor(ctx, e.dir)
 	if err != nil {
-		return err
+		return v, err
 	}
 	if st, err := sup.Upgrade(); err != nil {
-		return err
+		return v, err
 	} else if pending := st.Upgrade; pending != nil && pending.ProposalID != 0 {
 		if prop, err := c.Proposal(ctx, pending.ProposalID); err == nil && !terminal(prop.Status) {
-			return fmt.Errorf("upgrade %q is registered and its proposal %d is still in %s; wait for it or run forklab upgrade cancel", pending.Name, pending.ProposalID, prop.Status)
+			return v, fmt.Errorf("upgrade %q is registered and its proposal %d is still in %s; wait for it or run forklab upgrade cancel", pending.Name, pending.ProposalID, prop.Status)
 		}
 	}
 	st, err := sup.Upgrade()
 	if err != nil {
-		return err
+		return v, err
 	}
 	if st.Upgrade != nil && st.Upgrade.Recovery != nil {
-		return errors.New("upgrade recovery is pending; finish it before scheduling another upgrade")
+		return v, errors.New("upgrade recovery is pending; finish it before scheduling another upgrade")
 	}
 	if st.RecoveryProtocol < 1 {
 		if err := sup.Exit(); err != nil {
-			return err
+			return v, err
 		}
 		if sup, err = ensureSupervisor(ctx, e.dir); err != nil {
-			return err
+			return v, err
 		}
 		st, err = sup.Upgrade()
 		if err != nil {
-			return err
+			return v, err
 		}
 		if st.RecoveryProtocol < 1 {
-			return errors.New("supervisor cannot preserve original upgrade binaries; rebuild forklab")
+			return v, errors.New("supervisor cannot preserve original upgrade binaries; rebuild forklab")
 		}
 	}
 	current, blockTime, voting, err := planWindow(ctx, c, rpc, e.profile.BlockTime, f.expedited)
 	if err != nil {
-		return err
+		return v, err
 	}
 	height := f.height
 	if f.in > 0 {
 		height = current + f.in
 	}
 	if err := chain.CheckUpgradeHeight(height, current, blockTime, voting); err != nil {
-		return err
+		return v, err
 	}
 	name := cmp.Or(f.name, e.profile.UpgradeName.Expand(profile.Vars{Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH, ChainID: e.cfg.ChainID}))
 	plan := supervisor.Upgrade{Name: name, Height: height, Version: version, Binary: bin.Path, AutoSwap: !f.noAutoSwap}
 	specs, err := supervisor.LoadNodes(e.dir)
 	if err != nil {
-		return err
+		return v, err
 	}
 	for i, spec := range specs {
 		plan.Previous = append(plan.Previous, supervisor.UpgradeTarget{Index: i, Binary: spec.Binary, Version: e.cfg.Nodes[i].Version})
 	}
 
-	p, err := buildProposal(ctx, c, proposalFlags{template: "upgrade", name: name, height: height, info: info, expedited: f.expedited})
+	p, err := buildProposal(ctx, c, chain.ProposalTemplate{Template: "upgrade", Name: name, Height: height, Info: info, Expedited: f.expedited})
 	if err != nil {
-		return err
+		return v, err
 	}
 	// The supervisor knows the plan before the chain does, so a command that
 	// dies after the proposal passes still leaves the swap to happen.
 	if _, err := sup.SetUpgrade(&plan); err != nil {
-		return err
+		return v, err
 	}
 	f.reporter.Emit("upgrade.prepare", fmt.Sprintf("Plan registered at height %d", height), taskprogress.Completed)
-	v := scheduleView{Plan: plan, Cosmovisor: e.cfg.Cosmovisor != nil}
+	v = scheduleView{Plan: plan, Cosmovisor: e.cfg.Cosmovisor != nil}
 	v.ProposalID, v.Votes, err = submitAndPass(ctx, c, rpc, e.cfg, p, voting, func(id uint64) {
 		plan.ProposalID = id
 		_, _ = sup.SetUpgrade(&plan)
 	}, f.reporter)
 	if errors.Is(err, errUndecided) {
-		return fmt.Errorf("%w; the plan stays registered with the supervisor and the nodes are swapped when they halt; follow with forklab upgrade status", err)
+		return v, fmt.Errorf("%w; the plan stays registered with the supervisor and the nodes are swapped when they halt; follow with forklab upgrade status", err)
 	}
 	if err != nil {
 		// Submission failed or the proposal is rejected: nothing will halt,
@@ -320,27 +326,28 @@ func schedule(cmd *cobra.Command, a *app, e labEnv, version string, f scheduleFl
 		if sup, dialErr := ensureSupervisor(ctx, e.dir); dialErr == nil {
 			_, _ = sup.SetUpgrade(nil)
 		}
-		return err
+		return v, err
 	}
 	v.Plan = plan
 	nodes, err := sup.Status()
 	if err != nil {
-		return err
+		return v, err
 	}
 	v.Nodes = upgradeNodes(e.cfg, nodes)
 	if f.noWait || f.noAutoSwap {
-		return a.print(cmd, v)
+		return v, nil
 	}
 
 	swapCtx, cancel := context.WithTimeout(ctx, time.Duration(height-current)*blockTime+swapGrace)
 	defer cancel()
 	if nodes, err = waitSwapped(swapCtx, e.dir, name, f.reporter); err != nil {
-		return fmt.Errorf("upgrade %q: %w%s", name, err, e.unswappedLogs(nodes))
+		v.Nodes = upgradeNodes(e.cfg, nodes)
+		return v, fmt.Errorf("upgrade %q: %w%s", name, err, e.unswappedLogs(nodes))
 	}
 	pastCtx, cancelPast := context.WithTimeout(ctx, pastPlanTimeout)
 	defer cancelPast()
 	if v.Height, err = e.waitPast(pastCtx, height+pastPlanBlocks, f.reporter); err != nil {
-		return fmt.Errorf("upgrade %q: every node was swapped to %s, but the chain did not pass height %d:\n%w", name, bin.Path, height+pastPlanBlocks, err)
+		return v, fmt.Errorf("upgrade %q: every node was swapped to %s, but the chain did not pass height %d:\n%w", name, bin.Path, height+pastPlanBlocks, err)
 	}
 	v.Upgraded = true
 	f.reporter.Emit("upgrade.complete", "Recording completed upgrade", taskprogress.Started)
@@ -348,14 +355,14 @@ func schedule(cmd *cobra.Command, a *app, e labEnv, version string, f scheduleFl
 		_, err = sup.CompleteExpectedUpgrade(&plan)
 	}
 	if err != nil {
-		return fmt.Errorf("upgrade %q: the chain passed height %d on %s, but the supervisor did not mark the upgrade completed: %w", name, v.Height, version, err)
+		return v, fmt.Errorf("upgrade %q: the chain passed height %d on %s, but the supervisor did not mark the upgrade completed: %w", name, v.Height, version, err)
 	}
 	if cfg, err := lab.Load(e.dir); err == nil {
 		e.cfg = cfg
 	}
 	v.Nodes = upgradeNodes(e.cfg, nodes)
 	f.reporter.Emit("upgrade.complete", "Upgrade completed", taskprogress.Completed)
-	return a.print(cmd, v)
+	return v, nil
 }
 
 // planWindow is what a plan height is checked against: the current height,

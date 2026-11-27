@@ -20,6 +20,7 @@ import (
 	"github.com/kevinpita/forklab/internal/chain"
 	"github.com/kevinpita/forklab/internal/lab"
 	"github.com/kevinpita/forklab/internal/profile"
+	"github.com/kevinpita/forklab/internal/runbook"
 	"github.com/kevinpita/forklab/internal/supervisor"
 )
 
@@ -65,6 +66,43 @@ func TestE2EUpgradeExrpd(t *testing.T) {
 	t.Run("supervisor-killed", func(t *testing.T) { supervisorKilled(t, "killed", newBin) })
 	t.Run("bad-binary-recovered", func(t *testing.T) { badBinaryRecovered(t, "bad", badBin, newBin) })
 	t.Run("interrupted", func(t *testing.T) { interrupted(t, "int", newBin) })
+	t.Run("runbook", func(t *testing.T) { runbookRehearsal(t, "recipe", newBin) })
+}
+
+// runbookRehearsal runs the upgrade rehearsal example as it is documented:
+// one recipe with pre-checks, the upgrade, a node restart, a proposal, and
+// post-checks.
+func runbookRehearsal(t *testing.T, name, newBin string) {
+	dir, c := upLab(t, name)
+	recipe := "../../examples/runbooks/upgrade-rehearsal.yaml"
+	d, err := readRunbook(recipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := forklabData[runbook.Report](t, "runbook", "run", recipe, "--lab", name, "--report", filepath.Join(t.TempDir(), "report.json"))
+	if report.Error != "" || len(report.Steps) != len(d.Steps) {
+		t.Fatalf("report = %+v", report)
+	}
+	actions := map[string]runbook.StepResult{}
+	for _, s := range report.Steps {
+		actions[s.Action] = s
+	}
+	data, err := json.Marshal(actions["upgrade"].Output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v scheduleView
+	if err := json.Unmarshal(data, &v); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("upgrade step: proposal %d, plan %+v, upgraded %t at height %d in %s", v.ProposalID, v.Plan, v.Upgraded, v.Height, actions["upgrade"].Duration)
+	if !v.Upgraded || v.Plan.Name != "v"+exrpdNew || v.Plan.Binary != newBin || len(v.Nodes) != 2 {
+		t.Fatalf("upgrade output = %+v", v)
+	}
+	if actions["node"].Output == nil || actions["gov"].Output == nil {
+		t.Fatalf("node output = %v, gov output = %v", actions["node"].Output, actions["gov"].Output)
+	}
+	checkUpgraded(t, name, dir, c, v.Plan.Height, newBin)
 }
 
 // badBinaryRecovered schedules a plan whose binary cannot start, recovers

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"text/template"
@@ -28,6 +29,12 @@ type Runtime interface {
 	Pause(context.Context, int64) (any, error)
 	Resume(context.Context) error
 	WaitResumed(context.Context) error
+	// Upgrade, GovSubmit, GovVote, and Node return what happened before an
+	// error together with the error.
+	Upgrade(context.Context, Upgrade) (any, error)
+	GovSubmit(context.Context, GovSubmit) (any, error)
+	GovVote(ctx context.Context, proposal uint64, option string, from []string) (any, error)
+	Node(context.Context, Node) (any, error)
 }
 
 type Transaction struct {
@@ -56,9 +63,10 @@ type Report struct {
 type Runner struct {
 	Runtime Runtime
 	// Values supplies accounts, chain_id and denoms from the current lab.
-	Values      map[string]any
-	Dir         string
-	Env         []string
+	Values map[string]any
+	Dir    string
+	// Env is the environment of a script step, read when the step starts.
+	Env         func() []string
 	StepTimeout time.Duration
 	OnStep      func(StepResult)
 }
@@ -79,6 +87,9 @@ func (r Runner) Run(ctx context.Context, d Document) (Report, error) {
 	}
 	for i, s := range d.Steps {
 		duration := timeout
+		if s.Upgrade != nil {
+			duration = max(timeout, UpgradeTimeout)
+		}
 		if s.Timeout != "" {
 			duration, _ = time.ParseDuration(s.Timeout)
 		}
@@ -148,6 +159,18 @@ func renderArgs(args []string, values map[string]any) ([]string, error) {
 	return out, nil
 }
 
+// renderInto renders each field in place.
+func renderInto(values map[string]any, fields ...*string) error {
+	for _, f := range fields {
+		v, err := render(*f, values)
+		if err != nil {
+			return err
+		}
+		*f = v
+	}
+	return nil
+}
+
 func asValue(v any) (any, error) {
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -158,6 +181,17 @@ func asValue(v any) (any, error) {
 	dec.UseNumber()
 	err = dec.Decode(&out)
 	return out, err
+}
+
+// labAction runs an upgrade, gov, or node action and keeps its partial
+// output beside its error.
+func labAction(name string, run func() (any, error)) (string, any, error) {
+	out, err := run()
+	value, encodeErr := asValue(out)
+	if err == nil {
+		err = encodeErr
+	}
+	return name, value, err
 }
 
 func (r Runner) execute(ctx context.Context, s Step, v map[string]any) (string, any, error) {
@@ -252,7 +286,10 @@ func (r Runner) execute(ctx context.Context, s Step, v map[string]any) (string, 
 			return "script", nil, err
 		}
 		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-		cmd.Dir, cmd.Env, cmd.Stdin = r.Dir, r.Env, bytes.NewReader(input)
+		cmd.Dir, cmd.Stdin = r.Dir, bytes.NewReader(input)
+		if r.Env != nil {
+			cmd.Env = r.Env()
+		}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		cmd.Cancel = func() error {
 			err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
@@ -288,6 +325,58 @@ func (r Runner) execute(ctx context.Context, s Step, v map[string]any) (string, 
 			result["json"] = decoded
 		}
 		return "script", result, nil
+	case s.Upgrade != nil:
+		u := *s.Upgrade
+		err := renderInto(v, &u.Version, &u.Name)
+		if err == nil {
+			err = u.validate()
+		}
+		if err != nil {
+			return "upgrade", nil, err
+		}
+		return labAction("upgrade", func() (any, error) { return r.Runtime.Upgrade(ctx, u) })
+	case s.Gov != nil && s.Gov.Submit != nil:
+		g := *s.Gov.Submit
+		set, err := renderArgs(g.Set, v)
+		if err == nil {
+			g.Set = set
+			err = renderInto(v, &g.File, &g.Title, &g.Summary, &g.Metadata, &g.Deposit, &g.Name, &g.Info, &g.Module, &g.MsgType)
+		}
+		if err == nil {
+			err = Gov{Submit: &g}.validate()
+		}
+		if err != nil {
+			return "gov", nil, err
+		}
+		if g.File != "" && !filepath.IsAbs(g.File) {
+			g.File = filepath.Join(r.Dir, g.File)
+		}
+		return labAction("gov", func() (any, error) { return r.Runtime.GovSubmit(ctx, g) })
+	case s.Gov != nil:
+		g := *s.Gov.Vote
+		from, err := renderArgs(g.From, v)
+		if err == nil {
+			g.From = from
+			err = renderInto(v, &g.Proposal, &g.Option)
+		}
+		if err == nil {
+			err = Gov{Vote: &g}.validate()
+		}
+		if err != nil {
+			return "gov", nil, err
+		}
+		id, _ := g.id()
+		return labAction("gov", func() (any, error) { return r.Runtime.GovVote(ctx, id, g.Option, g.From) })
+	case s.Node != nil:
+		n := *s.Node
+		err := renderInto(v, &n.Target, &n.Binary, &n.Version)
+		if err == nil {
+			err = n.validate()
+		}
+		if err != nil {
+			return "node", nil, err
+		}
+		return labAction("node", func() (any, error) { return r.Runtime.Node(ctx, n) })
 	}
 	return "", nil, fmt.Errorf("step has no action")
 }

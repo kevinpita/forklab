@@ -3,6 +3,7 @@ package runbook
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,6 +19,33 @@ type fakeRuntime struct {
 	args   []string
 	code   uint32
 	paused bool
+	// upgradeErr fails Upgrade after the plan is registered.
+	upgradeErr error
+	// deadline is how long the last Upgrade was given.
+	deadline time.Duration
+}
+
+func (f *fakeRuntime) Upgrade(ctx context.Context, u Upgrade) (any, error) {
+	f.calls = append(f.calls, fmt.Sprintf("upgrade:%s:%s:%d", u.Version, u.Name, u.In))
+	if d, ok := ctx.Deadline(); ok {
+		f.deadline = time.Until(d)
+	}
+	return map[string]any{"plan": map[string]any{"name": u.Name, "height": 40}, "upgraded": f.upgradeErr == nil, "nodes": []map[string]any{{"name": "node0", "version": u.Version}}}, f.upgradeErr
+}
+
+func (f *fakeRuntime) GovSubmit(_ context.Context, g GovSubmit) (any, error) {
+	f.calls = append(f.calls, fmt.Sprintf("submit:%s%s:%s:%v:%v", g.File, g.Template, g.Title, g.Set, g.AutoVote))
+	return map[string]any{"proposal_id": uint64(7)}, nil
+}
+
+func (f *fakeRuntime) GovVote(_ context.Context, id uint64, option string, from []string) (any, error) {
+	f.calls = append(f.calls, fmt.Sprintf("vote:%d:%s:%v", id, option, from))
+	return map[string]any{"proposal_id": id}, nil
+}
+
+func (f *fakeRuntime) Node(_ context.Context, n Node) (any, error) {
+	f.calls = append(f.calls, fmt.Sprintf("node:%s:%s:%s", n.Action, n.Target, n.Binary))
+	return []map[string]any{{"name": "node" + n.Target, "state": "running"}}, nil
 }
 
 func (f *fakeRuntime) WaitHeight(_ context.Context, h int64) (int64, error) {
@@ -180,6 +208,27 @@ func TestValidationRejectsBadRecipesBeforeExecution(t *testing.T) {
 		"version: 1\nsteps: [{assert: 'unknown_function'}]",
 		"version: 1\nsteps: [{tx: {from: val0, args: [bank], typo: true}}]",
 		"version: 1\nsteps: [{resume: true}]\n---\nversion: 1",
+		"version: 1\nsteps: [{upgrade: {version: '2.0.0'}}]",
+		"version: 1\nsteps: [{upgrade: {version: '2.0.0', height: 50, in: 40}}]",
+		"version: 1\nsteps: [{upgrade: {in: 40}}]",
+		"version: 1\nsteps: [{upgrade: {version: '2.0.0', in: -1}}]",
+		"version: 1\nsteps: [{upgrade: {version: '2.0.0', in: 40, name: '..'}}]",
+		"version: 1\nsteps: [{upgrade: {version: '2.0.0', in: 40}, resume: true}]",
+		"version: 1\nsteps: [{upgrade: {version: '2.0.0', in: 40, no_swap: true}}]",
+		"version: 1\nsteps: [{gov: {}}]",
+		"version: 1\nsteps: [{gov: {submit: {template: text}, vote: {proposal: 1, option: 'yes'}}}]",
+		"version: 1\nsteps: [{gov: {submit: {auto_vote: true}}}]",
+		"version: 1\nsteps: [{gov: {submit: {file: p.json, template: text}}}]",
+		"version: 1\nsteps: [{gov: {submit: {template: upgrade, name: v2}}}]",
+		"version: 1\nsteps: [{gov: {submit: {template: params, module: staking}}}]",
+		"version: 1\nsteps: [{gov: {submit: {template: community}}}]",
+		"version: 1\nsteps: [{gov: {vote: {proposal: one, option: 'yes'}}}]",
+		"version: 1\nsteps: [{gov: {vote: {proposal: 1, option: maybe}}}]",
+		"version: 1\nsteps: [{gov: {vote: {option: 'yes'}}}]",
+		"version: 1\nsteps: [{node: {action: pause, target: all}}]",
+		"version: 1\nsteps: [{node: {action: stop}}]",
+		"version: 1\nsteps: [{node: {action: stop, target: first}}]",
+		"version: 1\nsteps: [{node: {action: stop, target: all, binary: '2.0.0'}}]",
 	}
 	for _, s := range cases {
 		if _, err := Decode(strings.NewReader(s)); err == nil {
@@ -274,5 +323,104 @@ func TestInvalidLiteralStoresFailBeforeEarlierTransactions(t *testing.T) {
 	doc := Document{Version: 1, Vars: map[string]any{"store": "bank", "key": "00"}, Steps: []Step{{ID: "raw", Store: &chain.StoreRequest{Name: "{{ .vars.store }}", KeyHex: "{{ .vars.key }}"}}, {Assert: `.steps.raw.key_hex == "00"`}}}
 	if _, err := (Runner{Runtime: &fakeRuntime{}}).Run(context.Background(), doc); err != nil {
 		t.Fatalf("valid templates rejected: %v", err)
+	}
+}
+
+func TestUpgradeGovAndNodeStepsRenderTemplatesAndStoreResults(t *testing.T) {
+	d := decode(t, `version: 1
+vars: {target: '2.0.0', node: '1'}
+steps:
+ - node: {action: stop, target: '{{ .vars.node }}'}
+ - id: restarted
+   node: {action: restart, target: all, binary: '{{ .vars.target }}'}
+ - id: up
+   upgrade: {version: '{{ .vars.target }}', in: 40, name: 'v{{ .vars.target }}'}
+ - assert: '.steps.up.upgraded and .steps.up.plan.name == "v2.0.0" and .steps.up.plan.height == 40 and all(.steps.up.nodes[]; .version == "2.0.0")'
+ - id: prop
+   gov:
+     submit: {template: params, module: staking, set: ['max_validators={{ .steps.up.plan.height }}'], title: 'after {{ .steps.up.plan.name }}', auto_vote: true}
+ - gov:
+     vote: {proposal: '{{ .steps.prop.proposal_id }}', option: 'no', from: ['{{ .vars.voter }}', gov]}
+ - gov:
+     submit: {file: proposal.json}
+ - gov:
+     vote: {proposal: 3, option: yes}
+ - assert: '.steps.prop.proposal_id == 7 and .steps.restarted[0].state == "running"'
+`)
+	d.Vars["voter"] = "val0"
+	f := &fakeRuntime{}
+	report, err := (Runner{Runtime: f, Dir: "/recipes"}).Run(context.Background(), d)
+	if err != nil {
+		t.Fatalf("report=%+v err=%v", report, err)
+	}
+	want := []string{
+		"node:stop:1:", "node:restart:all:2.0.0", "upgrade:2.0.0:v2.0.0:40",
+		"submit:params:after v2.0.0:[max_validators=40]:true", "vote:7:no:[val0 gov]",
+		"submit:/recipes/proposal.json::[]:false", "vote:3:yes:[]",
+	}
+	if !reflect.DeepEqual(f.calls, want) {
+		t.Fatalf("calls=%q", f.calls)
+	}
+	if report.Steps[2].Action != "upgrade" || report.Steps[4].Action != "gov" || report.Steps[0].Action != "node" {
+		t.Fatalf("actions=%+v", report.Steps)
+	}
+}
+
+func TestUpgradeStepDefaultsToItsOwnTimeoutAndKeepsPartialResultOnFailure(t *testing.T) {
+	up := Document{Version: 1, Steps: []Step{{ID: "up", Upgrade: &Upgrade{Version: "2.0.0", In: 40}}, {Node: &Node{Action: "stop", Target: "all"}}}}
+	f := &fakeRuntime{}
+	if _, err := (Runner{Runtime: f, StepTimeout: time.Second}).Run(context.Background(), up); err != nil {
+		t.Fatal(err)
+	}
+	if f.deadline < UpgradeTimeout-time.Minute || f.deadline > UpgradeTimeout {
+		t.Fatalf("default upgrade deadline=%s", f.deadline)
+	}
+	if _, err := (Runner{Runtime: f, StepTimeout: 2 * UpgradeTimeout}).Run(context.Background(), up); err != nil || f.deadline <= UpgradeTimeout {
+		t.Fatalf("longer --step-timeout ignored: deadline=%s err=%v", f.deadline, err)
+	}
+	up.Steps[0].Timeout = "3s"
+	if _, err := (Runner{Runtime: f}).Run(context.Background(), up); err != nil || f.deadline > 3*time.Second {
+		t.Fatalf("step timeout ignored: deadline=%s err=%v", f.deadline, err)
+	}
+	f = &fakeRuntime{upgradeErr: errors.New("node1: exited (swap failed)")}
+	report, err := (Runner{Runtime: f}).Run(context.Background(), up)
+	if err == nil || len(report.Steps) != 1 || len(f.calls) != 1 || !strings.Contains(report.Error, "step 1 (upgrade): node1: exited") {
+		t.Fatalf("report=%+v err=%v calls=%v", report, err, f.calls)
+	}
+	out, _ := report.Steps[0].Output.(map[string]any)
+	if out == nil || out["upgraded"] != false || out["plan"] == nil {
+		t.Fatalf("partial output=%v", report.Steps[0].Output)
+	}
+}
+
+func TestRenderedActionValuesAreCheckedBeforeTheLabIsTouched(t *testing.T) {
+	for _, s := range []Step{
+		{Upgrade: &Upgrade{Version: "{{ .vars.empty }}", In: 40}},
+		{Upgrade: &Upgrade{Version: "2.0.0", In: 40, Name: "{{ .vars.dots }}"}},
+		{Upgrade: &Upgrade{Version: "{{ .vars.missing }}", In: 40}},
+		{Gov: &Gov{Vote: &GovVote{Proposal: "{{ .vars.empty }}", Option: "yes"}}},
+		{Gov: &Gov{Vote: &GovVote{Proposal: "1", Option: "{{ .vars.dots }}"}}},
+		{Gov: &Gov{Submit: &GovSubmit{File: "{{ .vars.empty }}"}}},
+		{Node: &Node{Action: "stop", Target: "{{ .vars.dots }}"}},
+	} {
+		f := &fakeRuntime{}
+		doc := Document{Version: 1, Vars: map[string]any{"empty": "", "dots": ".."}, Steps: []Step{s}}
+		report, err := (Runner{Runtime: f}).Run(context.Background(), doc)
+		if err == nil || len(f.calls) != 0 || len(report.Steps) != 1 {
+			t.Fatalf("step=%+v err=%v calls=%v", s, err, f.calls)
+		}
+	}
+}
+
+func TestGovSubmitErrorsNameRecipeFields(t *testing.T) {
+	for want, s := range map[string]string{
+		"step 1: template upgrade needs name and height":              "{template: upgrade, name: v2}",
+		"step 1: template params needs module and at least one set":   "{template: params, module: staking}",
+		`step 1: template "community": want text, upgrade, or params`: "{template: community}",
+	} {
+		_, err := Decode(strings.NewReader("version: 1\nsteps: [{gov: {submit: " + s + "}}]"))
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: err=%v, want %q", s, err, want)
+		}
 	}
 }

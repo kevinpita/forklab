@@ -16,10 +16,17 @@ import (
 	"github.com/kevinpita/forklab/internal/cli/output"
 	"github.com/kevinpita/forklab/internal/control"
 	"github.com/kevinpita/forklab/internal/runbook"
+	"github.com/kevinpita/forklab/internal/supervisor"
 	"github.com/spf13/cobra"
 )
 
-type recipeRuntime struct{ env labEnv }
+// recipeRuntime runs recipe steps on a lab. app and stderr serve the steps
+// that resolve a binary.
+type recipeRuntime struct {
+	env    labEnv
+	app    *app
+	stderr io.Writer
+}
 
 func (r recipeRuntime) WaitHeight(ctx context.Context, h int64) (int64, error) {
 	if st, err := control.Load(r.env.dir); err != nil {
@@ -130,6 +137,49 @@ func (r recipeRuntime) Resume(ctx context.Context) error {
 	return c.Resume(ctx)
 }
 
+// reload reads the lab again after a step that can change node binaries,
+// so later steps use the binary the nodes run.
+func (r *recipeRuntime) reload() {
+	if e, err := openLab(r.env.dir); err == nil {
+		r.env = e
+	}
+}
+
+func (r *recipeRuntime) Upgrade(ctx context.Context, u runbook.Upgrade) (any, error) {
+	v, err := schedule(ctx, r.app, r.stderr, r.env, u.Version, scheduleFlags{height: u.Height, in: u.In, noAutoSwap: u.NoAutoSwap, name: u.Name, expedited: u.Expedited, noWait: u.NoWait})
+	r.reload()
+	if v.Plan.Name == "" {
+		return nil, err
+	}
+	return v, err
+}
+
+func (r recipeRuntime) GovSubmit(ctx context.Context, g runbook.GovSubmit) (any, error) {
+	c, rpc, err := r.env.liveCLI(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := submitProposal(ctx, r.env, c, rpc, g.File, g.ProposalTemplate, g.AutoVote)
+	if v.ProposalID == 0 {
+		return nil, err
+	}
+	return v, err
+}
+
+func (r recipeRuntime) GovVote(ctx context.Context, id uint64, option string, from []string) (any, error) {
+	if len(from) == 0 {
+		from = []string{govKey}
+	}
+	votes, err := castVotes(ctx, r.env, id, option, from)
+	return map[string]any{"proposal_id": id, "votes": votes}, err
+}
+
+func (r *recipeRuntime) Node(ctx context.Context, n runbook.Node) (any, error) {
+	nodes, err := controlNode(ctx, r.app, r.stderr, r.env.dir, nodeControl{action: n.Action, sel: n.Target, binary: n.Binary, version: n.Version, timeout: supervisor.DefaultStopTimeout})
+	r.reload()
+	return nodes, err
+}
+
 func readRunbook(path string) (runbook.Document, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -192,7 +242,11 @@ func newRunbookCmd(a *app) *cobra.Command {
 			accounts[acc.Name] = map[string]any{"address": acc.Address}
 		}
 		values := map[string]any{"accounts": accounts, "chain_id": e.cfg.ChainID, "bond_denom": e.profile.BondDenom, "fee_denom": e.profile.FeeDenom}
-		runner := runbook.Runner{Runtime: recipeRuntime{env: e}, Values: values, Dir: filepath.Dir(path), Env: append(os.Environ(), "FORKLAB_LAB_DIR="+e.dir, "FORKLAB_CHAIN_ID="+e.cfg.ChainID, "FORKLAB_BINARY="+e.bin), StepTimeout: timeout, OnStep: func(s runbook.StepResult) {
+		rt := &recipeRuntime{env: e, app: a, stderr: cmd.ErrOrStderr()}
+		env := func() []string {
+			return append(os.Environ(), "FORKLAB_LAB_DIR="+rt.env.dir, "FORKLAB_CHAIN_ID="+rt.env.cfg.ChainID, "FORKLAB_BINARY="+rt.env.bin)
+		}
+		runner := runbook.Runner{Runtime: rt, Values: values, Dir: filepath.Dir(path), Env: env, StepTimeout: timeout, OnStep: func(s runbook.StepResult) {
 			status := "ok"
 			if s.Error != "" {
 				status = s.Error
