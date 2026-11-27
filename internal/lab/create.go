@@ -28,9 +28,11 @@ import (
 // CreateInput describes a lab to build.
 type CreateInput struct {
 	Reporter progress.Reporter
-	Name     string
-	Profile  profile.Entry
-	Version  string
+	// Warn receives warnings as text lines. May be nil.
+	Warn    io.Writer
+	Name    string
+	Profile profile.Entry
+	Version string
 	// Binary resolves the chain binary path. It runs after the cheap checks,
 	// since it may download or build.
 	Binary       func(context.Context) (string, error)
@@ -138,7 +140,7 @@ func (l Labs) Create(ctx context.Context, in CreateInput) (Config, string, error
 	}
 	var exported *exportedState
 	if in.Fork != nil {
-		if exported, err = loadExport(ctx, bin, *in.Fork, in.Reporter); err != nil {
+		if exported, err = loadExport(ctx, bin, *in.Fork, in.Validators, in.Reporter, in.Warn); err != nil {
 			return Config{}, "", fmt.Errorf("lab %s: %w", in.Name, err)
 		}
 	}
@@ -286,11 +288,53 @@ type exportedState struct {
 	info    Fork
 }
 
+// Peak memory of a fork, as multiples of the size of the exported genesis:
+// the chain binary validating the genesis, and one node replaying it at its
+// first start. They are rounded from measurements that range from 7 to 10
+// and from 20 to 39 with the content of the state (docs/fork-mode.md).
+const (
+	createMemoryFactor = 10
+	nodeMemoryFactor   = 25
+)
+
+// memoryWarning says that a fork of an export of size bytes probably does
+// not fit in the avail bytes of memory, or returns "" when it does. Every
+// node replays the genesis at the same time, so the nodes add up.
+func memoryWarning(size, avail uint64, validators int) string {
+	create, node := size*createMemoryFactor, size*nodeMemoryFactor
+	start := node * uint64(validators)
+	if max(create, start) <= avail {
+		return ""
+	}
+	return fmt.Sprintf("the exported genesis is %s: creating the lab needs about %s of memory and the first start of its %d node(s) about %s (%s each, all at once), and %s is available. These are estimates that can be off by 2x. A process that runs out of memory is killed. See %s",
+		memory.Human(size), memory.Human(create), validators, memory.Human(start), memory.Human(node), memory.Human(avail), memory.Doc)
+}
+
+// warnMemory reports memoryWarning as a progress event, and on warn when
+// it is set.
+func warnMemory(size, avail uint64, validators int, report progress.Reporter, warn io.Writer) {
+	msg := memoryWarning(size, avail, validators)
+	if msg == "" {
+		return
+	}
+	if report != nil {
+		report(progress.Event{Phase: "snapshot.memory", Message: "Warning: this fork may not fit in memory", Detail: msg, State: progress.Completed})
+	}
+	if warn != nil {
+		_, _ = fmt.Fprintf(warn, "warning: %s\n", msg)
+	}
+}
+
 // loadExport runs the fork export and parses its result.
-func loadExport(ctx context.Context, bin string, in ForkInput, report progress.Reporter) (*exportedState, error) {
+func loadExport(ctx context.Context, bin string, in ForkInput, validators int, report progress.Reporter, warn io.Writer) (*exportedState, error) {
 	archive, path, err := in.Export(ctx, bin)
 	if err != nil {
 		return nil, err
+	}
+	if info, err := os.Stat(path); err == nil {
+		if avail, known := memory.Available(); known {
+			warnMemory(uint64(info.Size()), avail, validators, report, warn)
+		}
 	}
 	report.Emit("snapshot.load", "Loading exported chain state", progress.Started)
 	// The rewrite holds several copies of the export. Near the available
@@ -764,6 +808,9 @@ func (c chainCLI) exec(step string, logOutput bool, args ...string) (cliResult, 
 	if logOutput {
 		_, _ = c.log.Write(stdout.Bytes())
 		_, _ = c.log.Write(stderr.Bytes())
+	}
+	if memory.Killed(err) {
+		return cliResult{}, fmt.Errorf("%s: %s %s: %w: %s", step, filepath.Base(c.bin), args[0], err, memory.KilledHint(step))
 	}
 	if err != nil {
 		return cliResult{}, fmt.Errorf("%s: %s %s: %w: %s", step, filepath.Base(c.bin), args[0], err, lastLine(stderr.String()))

@@ -60,7 +60,15 @@ func (l nodeList) WriteHuman(w io.Writer) error {
 		}
 		_, _ = fmt.Fprintf(tw, "%d %s\t%s\t%s\t%s\t%s\t%s\n", n.Index, n.Name, n.State, pid, uptime, exit, n.Binary)
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	for _, n := range l {
+		if n.State == supervisor.StateExited && n.ExitHint != "" {
+			_, _ = fmt.Fprintf(w, "%s: %s\n", n.Name, n.ExitHint)
+		}
+	}
+	return nil
 }
 
 func exitOf(n supervisor.NodeStatus) string {

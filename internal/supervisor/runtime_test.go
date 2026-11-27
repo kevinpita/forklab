@@ -269,3 +269,138 @@ func TestBatchStartAndRestartShareMemoryAcrossAllSelectedNodes(t *testing.T) {
 		}
 	}
 }
+
+// The kernel ends a process that runs out of memory with SIGKILL, and a
+// node replaying a large genesis is the usual victim. The exit then says
+// so. A kill forklab sent itself is no such case.
+func TestNodeKilledByAnotherProcessIsReportedAsProbablyOutOfMemory(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		own  bool
+	}{
+		{name: "killed from outside"},
+		{name: "killed by forklab", own: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			home := filepath.Join(dir, "node0")
+			if err := os.MkdirAll(home, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			bin := filepath.Join(dir, "chaind")
+			if err := os.WriteFile(bin, []byte("#!/bin/sh\nwhile :; do sleep 0.05; done\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			spec := NodeSpec{
+				Name: "node0", Binary: bin, Args: []string{"start", "--home", home}, Home: home,
+				LogPath: filepath.Join(home, "node.log"), PidPath: filepath.Join(home, "node.pid"),
+			}
+			stop := make(chan struct{})
+			var wg sync.WaitGroup
+			n := &node{log: log.New(io.Discard, "", 0), stop: stop, wg: &wg, rt: hostRuntime{}, spec: spec}
+			if err := n.start(1); err != nil {
+				t.Fatal(err)
+			}
+			pid := n.status().PID
+			t.Cleanup(func() {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+				close(stop)
+				wg.Wait()
+			})
+			if tt.own {
+				if err := n.signal(syscall.SIGKILL, 3*time.Second); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+				t.Fatal(err)
+			}
+			var st NodeStatus
+			for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				if st = n.status(); st.State == StateExited {
+					break
+				}
+			}
+			if st.State != StateExited || st.Signal != "killed" {
+				t.Fatalf("node = %+v, want it ended by SIGKILL", st)
+			}
+			if tt.own && st.ExitHint != "" {
+				t.Fatalf("exit hint %q for a node forklab killed itself", st.ExitHint)
+			}
+			if !tt.own && (!strings.Contains(st.ExitHint, "probably out of memory during the run of node0") || !strings.Contains(st.ExitHint, memory.Doc)) {
+				t.Fatalf("exit hint %q, want memory named as the probable cause, with the doc", st.ExitHint)
+			}
+		})
+	}
+}
+
+// Under cosmovisor the kernel kills the chain binary, not cosmovisor itself,
+// so cosmovisor exits with code 1 after logging "Error: signal: killed".
+func TestCosmovisorChildKilledIsReportedAsProbablyOutOfMemory(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		script   string
+		wantHint bool
+	}{
+		{
+			name:     "child killed by kernel",
+			script:   "#!/bin/sh\necho 'running app'\necho 'Error: signal: killed' >&2\nexit 1\n",
+			wantHint: true,
+		},
+		{
+			name:     "normal non-zero exit",
+			script:   "#!/bin/sh\necho 'Error: bad config' >&2\nexit 1\n",
+			wantHint: false,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			home := filepath.Join(dir, "node0")
+			if err := os.MkdirAll(home, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			chain := filepath.Join(dir, "chaind")
+			if err := os.WriteFile(chain, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cv := filepath.Join(dir, "cosmovisor")
+			if err := os.WriteFile(cv, []byte(tt.script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			logPath := filepath.Join(home, "node.log")
+			// A stale killed line from an earlier run must not taint a later exit.
+			if err := os.WriteFile(logPath, []byte("Error: signal: killed\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			spec := NodeSpec{
+				Name: "node0", Binary: chain, Args: []string{"start", "--home", home}, Home: home,
+				LogPath: logPath, PidPath: filepath.Join(home, "node.pid"),
+				Cosmovisor: &Cosmovisor{Path: cv, Name: "chaind"},
+			}
+			stop := make(chan struct{})
+			var wg sync.WaitGroup
+			n := &node{log: log.New(io.Discard, "", 0), stop: stop, wg: &wg, rt: hostRuntime{}, spec: spec}
+			if err := n.start(1); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				close(stop)
+				wg.Wait()
+			})
+			var st NodeStatus
+			for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				if st = n.status(); st.State == StateExited {
+					break
+				}
+			}
+			if st.State != StateExited || st.ExitCode == nil || *st.ExitCode != 1 {
+				t.Fatalf("node = %+v, want exit code 1", st)
+			}
+			if tt.wantHint && (!strings.Contains(st.ExitHint, "probably out of memory during the run of node0") || !strings.Contains(st.ExitHint, memory.Doc)) {
+				t.Fatalf("exit hint %q, want memory named as the probable cause, with the doc", st.ExitHint)
+			}
+			if !tt.wantHint && st.ExitHint != "" {
+				t.Fatalf("exit hint %q for a normal non-zero exit", st.ExitHint)
+			}
+		})
+	}
+}

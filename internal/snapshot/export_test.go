@@ -269,3 +269,30 @@ func TestExportFailure(t *testing.T) {
 		t.Fatal("failed export left an export file behind")
 	}
 }
+
+// A killed export is almost always the kernel ending a process that ran out
+// of memory. The error says so instead of quoting the last log line.
+func TestExportKilledNamesMemoryAsTheProbableCause(t *testing.T) {
+	const killedChain = `#!/bin/sh
+case "$1" in
+init) mkdir -p "$4/config" && touch "$4/config/config.toml" ;;
+export)
+	echo "exporting module evm" >&2
+	kill -KILL $$
+	;;
+esac
+`
+	in := exportInput(t, fakeBinary(t, killedChain))
+	_, err := snapshot.Export(context.Background(), in)
+	if err == nil {
+		t.Fatal("Export succeeded with a killed export command")
+	}
+	for _, want := range []string{"export:", "signal: killed", "probably out of memory during the chain state export", memory.Doc, "(log: "} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "exporting module evm") {
+		t.Errorf("error %q quotes the log of a killed process as the reason", err)
+	}
+}

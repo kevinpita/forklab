@@ -131,7 +131,7 @@ func Export(ctx context.Context, in ExportInput) (Exported, error) {
 	in.Reporter.Emit("snapshot.cache", "Snapshot export cache checked", progress.Completed)
 	if _, ok := extracted(archive, info, home); !ok {
 		size := info.Size()
-		basis := fmt.Sprintf("%dx the %s archive", exportSpaceFactor, humanBytes(uint64(size)))
+		basis := fmt.Sprintf("%dx the %s archive", exportSpaceFactor, memory.Human(uint64(size)))
 		if err := CheckFreeSpace(in.WorkDir, exportSpaceFactor*size, basis); err != nil {
 			return Exported{}, err
 		}
@@ -263,7 +263,10 @@ func stepError(step, bin string, err error, logPath string) error {
 		return nil
 	}
 	msg := fmt.Sprintf("%s: %s %s: %v", step, bin, step, err)
-	if reason := problemLine(logPath); reason != "" {
+	if memory.Killed(err) {
+		// The log of a killed process ends wherever it was, and says nothing.
+		msg += ": " + memory.KilledHint("the chain state "+step)
+	} else if reason := problemLine(logPath); reason != "" {
 		msg += ": " + reason
 	}
 	return fmt.Errorf("%s (log: %s)", msg, logPath)

@@ -14,12 +14,13 @@ import (
 	"testing"
 
 	"github.com/kevinpita/forklab/internal/memory"
+	"github.com/kevinpita/forklab/internal/progress"
 )
 
 // fakeForkChain stands in for a chain binary: init writes the node files a fork
 // needs (FAKE_TESTDATA points at the simd config samples), keys add prints
 // a key, help output advertises the modern flags, and everything else
-// succeeds.
+// succeeds. genesis validate records the Go memory limit it ran with.
 const fakeForkChain = `#!/bin/sh
 cmd=$1 name=$2 key=$3
 case " $* " in *" --help "*)
@@ -91,7 +92,7 @@ func forkBuilder(t *testing.T, chainID string) (*builder, *bytes.Buffer) {
 			return "/snapshots/mainnet.tar.lz4", "../genesis/testdata/simd_export.json", nil
 		}},
 	}
-	exported, err := loadExport(context.Background(), bin, *in.Fork, nil)
+	exported, err := loadExport(context.Background(), bin, *in.Fork, in.Validators, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,5 +271,81 @@ func TestForkBuildValidatesWithAMemoryLimit(t *testing.T) {
 	got := strings.TrimSpace(string(readGenesis(t, filepath.Join(dir, "node0", "validate.memlimit"))))
 	if n, err := strconv.ParseUint(got, 10, 64); err != nil || n == 0 {
 		t.Fatalf("genesis validate ran with GOMEMLIMIT %q, want a byte count from the available memory", got)
+	}
+}
+
+// A fork needs many times the size of its export in memory, and every node
+// needs it at the same time. The estimate is rough, so it warns and never
+// refuses.
+func TestMemoryWarningComparesTheEstimateWithTheAvailableMemory(t *testing.T) {
+	const gib = 1 << 30
+	for _, tt := range []struct {
+		name        string
+		size, avail uint64
+		validators  int
+		want        []string
+	}{
+		{name: "a small export fits", size: 100 << 20, avail: 16 * gib, validators: 2},
+		{name: "one node fits where two do not", size: 400 << 20, avail: 16 * gib, validators: 1},
+		{name: "the nodes add up", size: 400 << 20, avail: 16 * gib, validators: 2, want: []string{"400.0 MiB", "about 3.9 GiB of memory", "first start of its 2 node(s) about 19.5 GiB (9.8 GiB each", "16.0 GiB is available", "off by 2x", memory.Doc}},
+		{name: "creating the lab alone does not fit", size: 2 * gib, avail: 16 * gib, validators: 1, want: []string{"needs about 20.0 GiB of memory", "about 50.0 GiB"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := memoryWarning(tt.size, tt.avail, tt.validators)
+			if (got == "") != (len(tt.want) == 0) {
+				t.Fatalf("warning %q, want one: %v", got, len(tt.want) > 0)
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("warning %q lacks %q", got, w)
+				}
+			}
+		})
+	}
+}
+
+func TestWarnMemoryReachesTheProgressStreamAndTheWarningWriter(t *testing.T) {
+	var events []progress.Event
+	var text bytes.Buffer
+	warnMemory(100<<20, 64<<30, 2, func(e progress.Event) { events = append(events, e) }, &text)
+	if len(events) != 0 || text.Len() != 0 {
+		t.Fatalf("a fork that fits warned: %v %q", events, text.String())
+	}
+	warnMemory(1<<30, 16<<30, 2, func(e progress.Event) { events = append(events, e) }, &text)
+	if len(events) != 1 || events[0].Phase != "snapshot.memory" || !strings.HasPrefix(events[0].Message, "Warning:") || !strings.Contains(events[0].Detail, "50.0 GiB") {
+		t.Fatalf("events %+v, want one snapshot.memory warning with the estimate", events)
+	}
+	if line := text.String(); !strings.HasPrefix(line, "warning: the exported genesis is 1.0 GiB") || !strings.HasSuffix(line, "\n") {
+		t.Fatalf("warning line %q", line)
+	}
+	if _, ok := progress.Decode(mustJSON(t, events[0])); !ok {
+		t.Fatalf("the warning event %+v is not a valid progress event", events[0])
+	}
+}
+
+// mustJSON wraps e in the envelope the progress stream carries.
+func mustJSON(t *testing.T, e progress.Event) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	progress.JSON(&out)(e)
+	return bytes.TrimSpace(out.Bytes())
+}
+
+// A chain command that is killed while the lab is built, such as the
+// genesis validation of a large fork, names memory as the probable cause.
+func TestChainCommandKilledNamesMemoryAsTheProbableCause(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "chaind")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 'loading genesis' >&2\nkill -KILL $$\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	_, err := chainCLI{ctx: context.Background(), bin: bin, log: &log}.run("validate genesis", "genesis", "validate")
+	if err == nil {
+		t.Fatal("a killed command succeeded")
+	}
+	for _, want := range []string{"validate genesis: chaind genesis", "signal: killed", "probably out of memory during validate genesis", memory.Doc} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
 	}
 }

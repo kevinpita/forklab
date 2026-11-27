@@ -50,6 +50,48 @@ extracted data after the export unless you pass `--keep-snapshot-work`.
 
 ## Memory
 
+> [!WARNING]
+> A fork needs many times the size of its exported genesis in memory, and
+> every validator needs it at the same time when the lab first starts.
+
+Three steps use memory in proportion to the state. These factors were
+measured with `exrpd` 11.1.1 and `simd` 0.53.8 on synthetic states that
+export to between 61 MB and 464 MB. They are multiples of the size of the
+exported genesis JSON, which `lab create` leaves in
+`~/.forklab/snapshots/work/<snapshot>/exported-<version>.json`.
+
+| Step | Process | Peak memory |
+|------|---------|-------------|
+| Export | the chain binary's `export` | 11 to 17 times the export |
+| Rewrite and validation | forklab, then the chain binary's `genesis validate` | 7 to 10 times the export |
+| First start | every node, all at once | 20 to 39 times the export, per node |
+
+- The first start is the largest step. Each node loads the whole genesis and
+  keeps the whole state in memory until the first block is committed, and
+  that block needs more than two thirds of the voting power. So a lab of N
+  validators needs N times the memory of one node: this was measured for one,
+  two, and three nodes.
+- Account balances cost the most per byte of export (35 to 39 times at the
+  first start). Contract code and storage cost 20 to 24 times.
+- A later start of the same lab does not replay the genesis. It was measured
+  at 16 times the export for one node.
+
+What that means for the largest export that fits, as an estimate from these
+factors, with mixed content and two validators: about 330 MB on a machine
+with 16 GB of free memory, and about 690 MB with 32 GB. With one validator
+the numbers double. Nothing larger than 464 MB was measured, so every number
+beyond that is an extrapolation.
+
+After the export, `lab create` compares these estimates with the available
+memory and prints a warning when the fork probably does not fit. It does not
+refuse, because the estimates can be off by a factor of two. A process that
+runs out of memory is killed by the kernel: forklab then reports
+`killed (SIGKILL), probably out of memory` and names the step. For a node,
+`forklab lab up` and `forklab node list` show it, and the JSON status has it
+in `exit_hint`.
+
+### Go memory limit
+
 forklab runs the export, the genesis validation, and every node with the Go
 runtime's soft memory limit (`GOMEMLIMIT`) set to a share of the available
 memory: 80% of it, divided by the number of nodes that start together.

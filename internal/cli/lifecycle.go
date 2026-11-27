@@ -238,6 +238,9 @@ func waitBlocks(ctx context.Context, sup *supervisor.Client, dir string, c lab.C
 			}
 			for _, n := range nodes {
 				if n.State != supervisor.StateRunning {
+					if n.ExitHint != "" {
+						return nil, nodeErr(n.Index, fmt.Errorf("process %s: %s", n.State, n.ExitHint))
+					}
 					return nil, nodeErr(n.Index, fmt.Errorf("process %s (exit %s)", n.State, exitOf(n)))
 				}
 			}
