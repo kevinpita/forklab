@@ -84,8 +84,8 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	s := &supervisor{paths: Paths{labDir}, log: log.New(logw, "", log.LstdFlags|log.Lmicroseconds), quit: make(chan struct{}), stop: make(chan struct{}), forward: opts.Subscriber, recordVersion: opts.RecordVersion}
 
-	lock, err := tryLock(s.paths.Lock())
-	if errors.Is(err, errLocked) {
+	lock, err := TryLock(s.paths.Lock())
+	if errors.Is(err, ErrLocked) {
 		return ErrAlreadyRunning
 	}
 	if err != nil {
@@ -192,7 +192,7 @@ func (s *supervisor) claimActive(labDir string) (*os.File, error) {
 	deadline := time.Now().Add(time.Second)
 	for {
 		f, err := lockActive(labDir)
-		if !errors.Is(err, errLocked) || time.Now().After(deadline) {
+		if !errors.Is(err, ErrLocked) || time.Now().After(deadline) {
 			return f, err
 		}
 		time.Sleep(50 * time.Millisecond)

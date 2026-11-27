@@ -106,3 +106,38 @@ func TestLabCheckpointNeedsADownLabAndReturnsToTheSavedState(t *testing.T) {
 		}
 	}
 }
+
+// TestLabCheckpointRefusesToRunBesideAnotherOfTheLab holds the lab's
+// checkpoint lock, as a running save, restore, or delete does: each of the
+// three fails at once naming the lab, list still answers, and the
+// checkpoint is there when the lock is free again.
+func TestLabCheckpointRefusesToRunBesideAnotherOfTheLab(t *testing.T) {
+	dir := newShellLab(t)
+	if code, _, stderr := run("lab", "checkpoint", "save", "demo", "pre"); code != 0 {
+		t.Fatalf("save: code %d, %s", code, stderr)
+	}
+	lock, err := supervisor.TryLock(filepath.Join(dir, "checkpoint.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"save", "demo", "other"},
+		{"save", "demo", "pre", "--force"},
+		{"restore", "demo", "pre"},
+		{"delete", "demo", "pre"},
+	} {
+		code, _, stderr := run(append([]string{"lab", "checkpoint"}, args...)...)
+		if code != 1 || !strings.Contains(stderr, "lab demo: another checkpoint command is running") {
+			t.Errorf("%v beside another checkpoint command: code %d, %q; want refused naming the lab", args, code, stderr)
+		}
+	}
+	if code, stdout, _ := run("lab", "checkpoint", "list", "demo"); code != 0 || !strings.Contains(stdout, "pre") || strings.Contains(stdout, "other") {
+		t.Errorf("list beside another checkpoint command: code %d\n%s", code, stdout)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := run("lab", "checkpoint", "delete", "demo", "pre"); code != 0 {
+		t.Errorf("delete after the other command ended: code %d, %s", code, stderr)
+	}
+}

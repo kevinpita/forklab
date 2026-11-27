@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/kevinpita/forklab/internal/supervisor"
@@ -181,7 +182,7 @@ func TestCheckpointHoldsTheChainStateAndRestoreReturnsToIt(t *testing.T) {
 	want["node0/node.log"], want["node0/config/app.toml"] = after["node0/node.log"], after["node0/config/app.toml"]
 	got := readTree(t, dir)
 	for name := range got {
-		if rel, _ := filepath.Rel("checkpoints", name); filepath.IsLocal(rel) {
+		if rel, _ := filepath.Rel("checkpoints", name); filepath.IsLocal(rel) || name == checkpointLock {
 			delete(got, name)
 		}
 	}
@@ -322,6 +323,152 @@ func TestRestoreRefusesACheckpointWhoseBinariesAreGone(t *testing.T) {
 			}
 			if got, _ := os.ReadFile(filepath.Join(dir, "node1/data/application.db/000001.log")); string(got) != "state at 60" {
 				t.Errorf("state = %q, want the refused restore to leave the lab alone", got)
+			}
+		})
+	}
+}
+
+// labTree is readTree of the lab in dir without its checkpoints and the
+// checkpoint lock: what a restore sets and a refused command leaves alone.
+func labTree(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	tree := readTree(t, dir)
+	for name := range tree {
+		if rel, _ := filepath.Rel("checkpoints", name); filepath.IsLocal(rel) || name == checkpointLock {
+			delete(tree, name)
+		}
+	}
+	return tree
+}
+
+// checkTree fails for each file that got and want do not both hold with
+// the same content. when says what happened to got.
+func checkTree(t *testing.T, when string, got, want map[string]string) {
+	t.Helper()
+	for name := range want {
+		if content, ok := got[name]; !ok {
+			t.Errorf("%s is gone %s", name, when)
+		} else if content != want[name] {
+			t.Errorf("%s = %.80q %s, want %.80q", name, content, when, want[name])
+		}
+	}
+	for name := range got {
+		if _, ok := want[name]; !ok {
+			t.Errorf("%s is there %s, want it gone", name, when)
+		}
+	}
+}
+
+// runLab changes what a run of the lab in dir changes: the binary and
+// arguments in nodes.json, the upgrade state, a pause, and chain state.
+func runLab(t *testing.T, dir, v2 string) {
+	t.Helper()
+	specs, err := supervisor.LoadNodes(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range specs {
+		specs[i].Binary = v2
+	}
+	if err := supervisor.SaveNodes(dir, specs); err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, dir, map[string]string{
+		"upgrade.json":                         `{"completed":{"name":"v2","height":50}}`,
+		"pause.json":                           `{"height":60,"phase":"paused","args":[["start"],["start"]]}`,
+		"node0/data/priv_validator_state.json": `{"height":"60","round":0,"step":3}`,
+		"node1/data/application.db/000001.log": "state at 60",
+		"node1/data/application.db/000002.log": "more state",
+	})
+}
+
+// TestCheckpointCommandsOfALabExcludeEachOther holds the lab's checkpoint
+// lock, as a save, a restore, or a delete does while it runs: every other
+// one is refused at once and changes nothing, and a list still answers.
+func TestCheckpointCommandsOfALabExcludeEachOther(t *testing.T) {
+	dir, _, v2 := checkpointLab(t)
+	if _, err := SaveCheckpoint(dir, "pre", false); err != nil {
+		t.Fatal(err)
+	}
+	runLab(t, dir, v2)
+	unlock, err := lockCheckpoints(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := readTree(t, dir)
+	for _, tc := range []struct {
+		name string
+		do   func() error
+	}{
+		{"save", func() error { _, err := SaveCheckpoint(dir, "other", false); return err }},
+		{"save over a checkpoint", func() error { _, err := SaveCheckpoint(dir, "pre", true); return err }},
+		{"restore", func() error { _, err := RestoreCheckpoint(dir, "pre"); return err }},
+		{"delete", func() error { return DeleteCheckpoint(dir, "pre") }},
+	} {
+		if err := tc.do(); !errors.Is(err, ErrCheckpointBusy) || !strings.Contains(err.Error(), "lab "+filepath.Base(dir)) {
+			t.Errorf("%s while another checkpoint command runs: %v, want ErrCheckpointBusy naming the lab", tc.name, err)
+		}
+	}
+	if list, err := Checkpoints(dir); err != nil || len(list) != 1 || list[0].Name != "pre" {
+		t.Errorf("checkpoints while a checkpoint command runs = %+v, %v; want pre", list, err)
+	}
+	checkTree(t, "after the refused commands", readTree(t, dir), before)
+	unlock()
+	if _, err := RestoreCheckpoint(dir, "pre"); err != nil {
+		t.Errorf("restore after the other command ended: %v", err)
+	}
+	if err := DeleteCheckpoint(dir, "pre"); err != nil {
+		t.Errorf("delete after the other command ended: %v", err)
+	}
+}
+
+// TestRestoreNeedsNothingOfTheCheckpointOnceItChangesTheLab removes the
+// checkpoint between the staging and the swap: the lab still gets every
+// file the checkpoint held, nodes.json among them.
+func TestRestoreNeedsNothingOfTheCheckpointOnceItChangesTheLab(t *testing.T) {
+	dir, _, v2 := checkpointLab(t)
+	saved := labTree(t, dir)
+	if _, err := SaveCheckpoint(dir, "pre", false); err != nil {
+		t.Fatal(err)
+	}
+	runLab(t, dir, v2)
+	restoreStaged = func() {
+		if err := os.RemoveAll(checkpointDir(dir, "pre")); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { restoreStaged = func() {} })
+	if _, err := RestoreCheckpoint(dir, "pre"); err != nil {
+		t.Fatal(err)
+	}
+	checkTree(t, "after restore", labTree(t, dir), saved)
+}
+
+// TestRestoreRefusesACheckpointThatIsNotWhatItsManifestDescribes removes,
+// one at a time, a file of the checkpoint that checkpoint.json accounts
+// for: the restore fails before it touches the lab.
+func TestRestoreRefusesACheckpointThatIsNotWhatItsManifestDescribes(t *testing.T) {
+	for _, tc := range []struct{ name, gone string }{
+		{"nodes.json", "nodes.json"},
+		{"chain state of a node", "node1/data/blockstore.db"},
+		{"pending plan", "upgrade.json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, _, v2 := checkpointLab(t)
+			if _, err := SaveCheckpoint(dir, "pre", false); err != nil {
+				t.Fatal(err)
+			}
+			runLab(t, dir, v2)
+			if err := os.RemoveAll(filepath.Join(checkpointDir(dir, "pre"), tc.gone)); err != nil {
+				t.Fatal(err)
+			}
+			before := labTree(t, dir)
+			if _, err := RestoreCheckpoint(dir, "pre"); !errors.Is(err, ErrCheckpointDamaged) {
+				t.Errorf("restore: %v, want ErrCheckpointDamaged", err)
+			}
+			checkTree(t, "after the refused restore", labTree(t, dir), before)
+			if left, _ := filepath.Glob(filepath.Join(dir, "checkpoints", "*.*")); len(left) != 0 {
+				t.Errorf("work directories left behind: %v", left)
 			}
 		})
 	}

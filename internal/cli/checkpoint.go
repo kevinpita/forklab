@@ -93,6 +93,9 @@ func checkpointErr(labName string, err error) error {
 		return fmt.Errorf("lab %s: %w; list them with forklab lab checkpoint list %s", labName, err, labName)
 	case errors.Is(err, lab.ErrCheckpointExists):
 		return fmt.Errorf("lab %s: %w; pass --force to replace it", labName, err)
+	case errors.Is(err, lab.ErrCheckpointBusy):
+		// The error names the lab already.
+		return fmt.Errorf("%w; run this one again when it has finished", err)
 	}
 	return fmt.Errorf("lab %s: %w", labName, err)
 }

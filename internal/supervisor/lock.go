@@ -11,7 +11,8 @@ import (
 	"github.com/kevinpita/forklab/internal/paths"
 )
 
-var errLocked = errors.New("locked")
+// ErrLocked means another open file holds the lock TryLock asked for.
+var ErrLocked = errors.New("locked")
 
 // ActiveLockPath is active.lock under the forklab home. The running
 // supervisor holds it with flock and writes its lab dir in it.
@@ -23,10 +24,10 @@ func ActiveLockPath() (string, error) {
 	return filepath.Join(dir, "active.lock"), nil
 }
 
-// tryLock opens path and takes an exclusive flock without blocking. The lock
+// TryLock opens path and takes an exclusive flock without blocking. The lock
 // lives as long as the returned file is open; the kernel drops it when the
 // holder dies, so a stale lock cannot outlive its process.
-func tryLock(path string) (*os.File, error) {
+func TryLock(path string) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
@@ -37,7 +38,7 @@ func tryLock(path string) (*os.File, error) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, errLocked
+			return nil, ErrLocked
 		}
 		return nil, err
 	}
@@ -54,14 +55,14 @@ func (e ErrLabActive) Error() string {
 // lockActive takes active.lock for labDir without writing to it, so a
 // client probing the lock never leaves its own lab dir behind for a
 // supervisor to misread. When another lab holds it the error names that lab;
-// when this lab holds it (a live supervisor) the error is errLocked.
+// when this lab holds it (a live supervisor) the error is ErrLocked.
 func lockActive(labDir string) (*os.File, error) {
 	path, err := ActiveLockPath()
 	if err != nil {
 		return nil, err
 	}
-	f, err := tryLock(path)
-	if errors.Is(err, errLocked) {
+	f, err := TryLock(path)
+	if errors.Is(err, ErrLocked) {
 		data, readErr := os.ReadFile(path)
 		if readErr != nil {
 			return nil, readErr
@@ -69,7 +70,7 @@ func lockActive(labDir string) (*os.File, error) {
 		if active := strings.TrimSpace(string(data)); active != "" && active != labDir {
 			return nil, ErrLabActive{LabDir: active}
 		}
-		return nil, errLocked
+		return nil, ErrLocked
 	}
 	return f, err
 }
@@ -82,11 +83,11 @@ func ActiveLab() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	f, err := tryLock(path)
+	f, err := TryLock(path)
 	if err == nil {
 		return "", f.Close()
 	}
-	if !errors.Is(err, errLocked) {
+	if !errors.Is(err, ErrLocked) {
 		return "", err
 	}
 	data, err := os.ReadFile(path)

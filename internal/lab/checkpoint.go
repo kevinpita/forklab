@@ -33,6 +33,7 @@ import (
 const (
 	checkpointsDir     = "checkpoints"
 	checkpointManifest = "checkpoint.json"
+	checkpointLock     = "checkpoint.lock"
 	restoreSuffix      = ".restore"
 )
 
@@ -43,7 +44,17 @@ var (
 	ErrCheckpointExists = errors.New("checkpoint already exists")
 	// ErrCheckpointBinary means a file the checkpoint's nodes ran is gone.
 	ErrCheckpointBinary = errors.New("a binary of the checkpoint is gone")
+	// ErrCheckpointBusy means a save, a restore, or a delete of the lab's
+	// checkpoints is running.
+	ErrCheckpointBusy = errors.New("another checkpoint command is running")
+	// ErrCheckpointDamaged means a checkpoint lacks a file it must have, or
+	// holds other state than its checkpoint.json describes.
+	ErrCheckpointDamaged = errors.New("its files are not what checkpoint.json describes")
 )
+
+// restoreStaged runs when a restore holds its own copy of everything it
+// takes from the checkpoint and has not yet changed the lab. Tests set it.
+var restoreStaged = func() {}
 
 // Checkpoint is checkpoint.json.
 type Checkpoint struct {
@@ -89,11 +100,44 @@ func CheckCheckpointName(name string) error {
 
 func checkpointDir(dir, name string) string { return filepath.Join(dir, checkpointsDir, name) }
 
+// lockCheckpoints takes the checkpoint lock of the lab in dir. A save, a
+// restore, and a delete hold it while they run, so no two of them work on
+// the lab at once. It does not wait: when another one holds the lock the
+// error is ErrCheckpointBusy.
+func lockCheckpoints(dir string) (unlock func(), err error) {
+	f, err := supervisor.TryLock(filepath.Join(dir, checkpointLock))
+	if errors.Is(err, supervisor.ErrLocked) {
+		return nil, fmt.Errorf("lab %s: %w", filepath.Base(dir), ErrCheckpointBusy)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return func() { _ = f.Close() }, nil
+}
+
 // stateFiles are the files next to lab.yaml that change with the chain
-// state. A checkpoint directory holds them under the same names.
+// state. A checkpoint directory holds them under the same names. A lab
+// always has the first, nodes.json; the others are absent when there is no
+// upgrade state and no pause.
 func stateFiles(dir string) []string {
 	p := supervisor.Paths{Dir: dir}
 	return []string{p.Nodes(), p.Upgrade(), control.StatePath(dir)}
+}
+
+// planAndPause reads the pending plan and the height of the pause from the
+// state files in dir, nil and 0 when there is none.
+func planAndPause(dir string) (*CheckpointUpgrade, int64, error) {
+	var plan *CheckpointUpgrade
+	if up, err := supervisor.LoadUpgrade(dir); err != nil {
+		return nil, 0, err
+	} else if up != nil {
+		plan = &CheckpointUpgrade{Name: up.Name, Height: up.Height, Version: up.Version}
+	}
+	pause, err := control.Load(dir)
+	if err != nil || pause == nil {
+		return plan, 0, err
+	}
+	return plan, pause.Height, nil
 }
 
 // kept reports whether a checkpoint leaves an entry of s's home alone.
@@ -159,11 +203,17 @@ func signedHeight(home string) (int64, error) {
 // SaveCheckpoint copies the chain state of the lab in dir into a checkpoint
 // named name. replace allows it to take the place of one that exists. The
 // lab must be down, with no supervisor: nothing may write while the copy
-// runs.
+// runs. It fails with ErrCheckpointBusy while another save, a restore, or a
+// delete of the lab's checkpoints runs.
 func SaveCheckpoint(dir, name string, replace bool) (Checkpoint, error) {
 	if err := CheckCheckpointName(name); err != nil {
 		return Checkpoint{}, err
 	}
+	unlock, err := lockCheckpoints(dir)
+	if err != nil {
+		return Checkpoint{}, err
+	}
+	defer unlock()
 	c, err := Load(dir)
 	if err != nil {
 		return Checkpoint{}, err
@@ -182,15 +232,8 @@ func SaveCheckpoint(dir, name string, replace bool) (Checkpoint, error) {
 		return Checkpoint{}, err
 	}
 	cp := Checkpoint{Name: name, CreatedAt: time.Now().UTC().Truncate(time.Second), Reflink: canClone(dir)}
-	if up, err := supervisor.LoadUpgrade(dir); err != nil {
+	if cp.Upgrade, cp.PauseHeight, err = planAndPause(dir); err != nil {
 		return Checkpoint{}, err
-	} else if up != nil {
-		cp.Upgrade = &CheckpointUpgrade{Name: up.Name, Height: up.Height, Version: up.Version}
-	}
-	if pause, err := control.Load(dir); err != nil {
-		return Checkpoint{}, err
-	} else if pause != nil {
-		cp.PauseHeight = pause.Height
 	}
 	entries := make([][]string, len(specs))
 	for i, s := range specs {
@@ -289,8 +332,15 @@ func Checkpoints(dir string) ([]Checkpoint, error) {
 	return out, nil
 }
 
-// DeleteCheckpoint removes the checkpoint named name of the lab in dir.
+// DeleteCheckpoint removes the checkpoint named name of the lab in dir. It
+// fails with ErrCheckpointBusy while a save, a restore, or another delete
+// of the lab's checkpoints runs.
 func DeleteCheckpoint(dir, name string) error {
+	unlock, err := lockCheckpoints(dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if _, err := GetCheckpoint(dir, name); err != nil {
 		return err
 	}
@@ -300,10 +350,19 @@ func DeleteCheckpoint(dir, name string) error {
 // RestoreCheckpoint puts the lab in dir back in the state the checkpoint
 // named name holds: every node's chain state, binary, version, and
 // arguments, the upgrade state, and the pause. The lab must be down, with
-// no supervisor. The checkpoint is first copied whole next to the lab's
-// data and only then swapped in, so a copy that fails leaves the lab as it
-// was. A restore that stops during the swap is finished by running it again.
+// no supervisor. Everything the restore takes from the checkpoint is first
+// copied next to the lab's data and checked against checkpoint.json, and
+// only then swapped in: a copy that fails, or a checkpoint that is not what
+// it describes (ErrCheckpointDamaged), leaves the lab as it was, and the
+// swap reads nothing from the checkpoint. A restore that stops during the
+// swap is finished by running it again. It fails with ErrCheckpointBusy
+// while a save, another restore, or a delete of the lab's checkpoints runs.
 func RestoreCheckpoint(dir, name string) (Checkpoint, error) {
+	unlock, err := lockCheckpoints(dir)
+	if err != nil {
+		return Checkpoint{}, err
+	}
+	defer unlock()
 	cp, err := GetCheckpoint(dir, name)
 	if err != nil {
 		return Checkpoint{}, err
@@ -313,7 +372,23 @@ func RestoreCheckpoint(dir, name string) (Checkpoint, error) {
 		return Checkpoint{}, err
 	}
 	src := checkpointDir(dir, name)
-	specs, err := supervisor.LoadNodes(src)
+	stage := src + restoreSuffix
+	if err := os.RemoveAll(stage); err != nil {
+		return Checkpoint{}, err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	if err := os.Mkdir(stage, 0o755); err != nil {
+		return Checkpoint{}, err
+	}
+	for i, f := range stateFiles(src) {
+		if err := copyTree(f, stateFiles(stage)[i]); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return Checkpoint{}, err
+		}
+	}
+	specs, err := supervisor.LoadNodes(stage)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Checkpoint{}, fmt.Errorf("checkpoint %s: %w: it has no nodes.json", name, ErrCheckpointDamaged)
+	}
 	if err != nil {
 		return Checkpoint{}, err
 	}
@@ -325,7 +400,7 @@ func RestoreCheckpoint(dir, name string) (Checkpoint, error) {
 			return Checkpoint{}, fmt.Errorf("checkpoint %s was saved with %s at %s, which is now %s; a lab cannot be moved", name, s.Name, s.Home, home)
 		}
 	}
-	if err := supervisor.CheckExecutables(src); err != nil {
+	if err := supervisor.CheckExecutables(stage); err != nil {
 		return Checkpoint{}, fmt.Errorf("checkpoint %s: %w: %w; put the file back, or fetch its version again with forklab binary fetch", name, ErrCheckpointBinary, err)
 	}
 	if cp.Reflink = canClone(dir); !cp.Reflink {
@@ -333,27 +408,22 @@ func RestoreCheckpoint(dir, name string) (Checkpoint, error) {
 			return Checkpoint{}, err
 		}
 	}
-
-	stage := src + restoreSuffix
-	if err := os.RemoveAll(stage); err != nil {
-		return Checkpoint{}, err
-	}
-	defer func() { _ = os.RemoveAll(stage) }()
-	if err := os.Mkdir(stage, 0o755); err != nil {
-		return Checkpoint{}, err
-	}
 	for _, s := range specs {
 		if err := copyTree(filepath.Join(src, s.Name), filepath.Join(stage, s.Name)); err != nil {
 			return Checkpoint{}, fmt.Errorf("copy %s: %w", s.Name, err)
 		}
 	}
+	if err := checkStaged(stage, cp, specs); err != nil {
+		return Checkpoint{}, fmt.Errorf("checkpoint %s: %w: %w", name, ErrCheckpointDamaged, err)
+	}
+	restoreStaged()
 	for _, s := range specs {
 		if err := swapHome(s, filepath.Join(stage, s.Name)); err != nil {
 			return Checkpoint{}, fmt.Errorf("restore %s: %w; run the restore again", s.Name, err)
 		}
 	}
 	for i, f := range stateFiles(dir) {
-		if err := replaceFile(f, stateFiles(src)[i]); err != nil {
+		if err := moveState(stateFiles(stage)[i], f, i > 0); err != nil {
 			return Checkpoint{}, fmt.Errorf("%w; run the restore again", err)
 		}
 	}
@@ -361,6 +431,44 @@ func RestoreCheckpoint(dir, name string) (Checkpoint, error) {
 		c.Nodes[i].Version = cp.Nodes[i].Version
 	}
 	return cp, Save(dir, c)
+}
+
+// checkStaged fails unless the copy of a checkpoint in stage is what cp
+// describes: each node on its binary at the height it had signed, as many
+// bytes of chain state, the same pending plan, and the same pause. specs
+// is the staged nodes.json, with as many nodes as cp.
+func checkStaged(stage string, cp Checkpoint, specs []supervisor.NodeSpec) error {
+	var size int64
+	for i, s := range specs {
+		n, home := cp.Nodes[i], filepath.Join(stage, s.Name)
+		height, err := signedHeight(home)
+		if err != nil {
+			return err
+		}
+		if s.Name != n.Name || s.Binary != n.Binary || height != n.Height {
+			return fmt.Errorf("it holds %s on %s at height %d, not %s on %s at height %d", s.Name, s.Binary, height, n.Name, n.Binary, n.Height)
+		}
+		// A staged home holds nothing that kept names, so every entry counts.
+		_, held, err := homeState(supervisor.NodeSpec{Home: home})
+		if err != nil {
+			return err
+		}
+		size += held
+	}
+	if size != cp.SizeBytes {
+		return fmt.Errorf("it holds %d bytes of chain state, not %d", size, cp.SizeBytes)
+	}
+	plan, pause, err := planAndPause(stage)
+	if err != nil {
+		return err
+	}
+	if (plan == nil) != (cp.Upgrade == nil) || plan != nil && *plan != *cp.Upgrade {
+		return errors.New("its upgrade.json does not hold the pending plan")
+	}
+	if pause != cp.PauseHeight {
+		return fmt.Errorf("its pause is at height %d, not %d", pause, cp.PauseHeight)
+	}
+	return nil
 }
 
 // swapHome replaces the chain state in s's home with the entries of staged.
@@ -392,24 +500,17 @@ func swapHome(s supervisor.NodeSpec, staged string) error {
 	return nil
 }
 
-// replaceFile makes dst a copy of src, and removes it when src does not
-// exist.
-func replaceFile(dst, src string) error {
-	tmp := dst + ".tmp"
-	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	err := copyTree(src, tmp)
-	if errors.Is(err, fs.ErrNotExist) {
+// moveState moves the staged state file src to dst. When src does not
+// exist and the file is optional, the checkpoint had none and dst goes.
+func moveState(src, dst string, optional bool) error {
+	err := os.Rename(src, dst)
+	if optional && errors.Is(err, fs.ErrNotExist) {
 		if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp, dst)
+	return err
 }
 
 // canClone reports whether the file system of dir shares blocks between a
