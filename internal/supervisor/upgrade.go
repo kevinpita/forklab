@@ -371,7 +371,7 @@ func (s *supervisor) swap(n *node, up Upgrade) {
 		err = n.signal(syscall.SIGKILL, killTimeout)
 	}
 	if err == nil {
-		err = s.restart(n, up.Binary, up.Version, DefaultStopTimeout)
+		err = s.restart(n, up.Binary, up.Version, DefaultStopTimeout, 0)
 	}
 	if err != nil {
 		n.setSwap(SwapFailed, err)

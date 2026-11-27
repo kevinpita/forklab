@@ -48,6 +48,25 @@ forklab caches the download and the export under `~/.forklab/snapshots/`, so
 a failed or repeated `lab create` does not download again. It deletes the
 extracted data after the export unless you pass `--keep-snapshot-work`.
 
+## Memory
+
+forklab runs the export, the genesis validation, and every node with the Go
+runtime's soft memory limit (`GOMEMLIMIT`) set to a share of the available
+memory: 80% of it, divided by the number of nodes that start together.
+forklab's own rewrite gets the same limit. Available memory is the kernel's
+`MemAvailable`, capped by the cgroup v2 limit of the process when there is
+one. Other systems than Linux get no limit.
+
+Far below the limit this changes nothing. Near it, the garbage collector
+runs more often instead of letting the heap double, which trades time for
+memory. In the measurement, two nodes that needed 3.4 GB each without a
+limit started in a 6 GB cgroup with 2.6 GB each, 3 seconds slower. The limit
+does not make a state fit that is far too large.
+
+A `GOMEMLIMIT` that you set in the environment of `forklab` wins: forklab
+then sets none. `GOMEMLIMIT=off` disables the limit. The lab's `app.toml`
+and `config.toml` are not changed for this.
+
 ## Chain id
 
 A forked lab keeps the profile's chain id, which for `xrplevm` is the mainnet

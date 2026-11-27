@@ -7,10 +7,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/kevinpita/forklab/internal/memory"
 	"github.com/kevinpita/forklab/internal/snapshot"
 )
 
@@ -145,6 +147,32 @@ func TestExportRunsOnceAndReusesTheExport(t *testing.T) {
 	}
 	if n := runs(t, bin, "export"); n != 1 {
 		t.Fatalf("export ran %d times, want 1", n)
+	}
+}
+
+// The export holds the whole state several times over, so it runs with a Go
+// memory limit sized to the available memory. The user's own limit stays.
+func TestExportGivesTheChainBinaryAMemoryLimit(t *testing.T) {
+	const script = `#!/bin/sh
+case "$1" in
+init) mkdir -p "$4/config" && touch "$4/config/config.toml" ;;
+export) echo "{\"limit\":\"$GOMEMLIMIT\"}" ;;
+esac
+`
+	limitOf := func() string {
+		t.Helper()
+		out := readFile(t, export(t, exportInput(t, fakeBinary(t, script))).Path)
+		return strings.TrimSuffix(strings.TrimPrefix(out, `{"limit":"`), "\"}\n")
+	}
+	if _, known := memory.Available(); known {
+		t.Setenv("GOMEMLIMIT", "")
+		if n, err := strconv.ParseUint(limitOf(), 10, 64); err != nil || n == 0 {
+			t.Fatalf("export ran with GOMEMLIMIT %q, want a byte count from the available memory", limitOf())
+		}
+	}
+	t.Setenv("GOMEMLIMIT", "123MiB")
+	if got := limitOf(); got != "123MiB" {
+		t.Fatalf("export ran with GOMEMLIMIT %q, want the user's 123MiB", got)
 	}
 }
 

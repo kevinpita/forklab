@@ -8,6 +8,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/kevinpita/forklab/internal/memory"
 )
 
 // State is a node's lifecycle phase: stopped (never started under this
@@ -143,9 +145,10 @@ func (n *node) currentSpec() NodeSpec {
 	return n.spec
 }
 
-// start launches the node. A running node is left as it is. The caller
-// holds ops.
-func (n *node) start() error {
+// start launches the node. A running node is left as it is. procs is how
+// many nodes start together and share the available memory; values below 1
+// mean this node alone. The caller holds ops.
+func (n *node) start(procs int) error {
 	if n.running() != nil {
 		return nil
 	}
@@ -155,6 +158,7 @@ func (n *node) start() error {
 			return fmt.Errorf("start node %d: %w", spec.Index, err)
 		}
 	}
+	spec.memoryLimit = memoryLimit(procs)
 	logEnd := fileSize(spec.LogPath)
 	pf, wait, err := n.rt.start(spec)
 	if err != nil {
@@ -177,6 +181,22 @@ func (n *node) start() error {
 		}
 	})
 	return nil
+}
+
+// memoryLimit is the Go memory limit of one of procs nodes starting
+// together: an equal part of the available memory, since a lab's nodes
+// start together and each replays the genesis. Far from the limit it
+// changes nothing; near it the node collects garbage sooner. A limit in
+// the supervisor's environment is the user's and stays.
+func memoryLimit(procs int) string {
+	if os.Getenv(memory.LimitEnv) != "" {
+		return ""
+	}
+	limit, ok := memory.Limit(max(1, procs))
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("%s=%d", memory.LimitEnv, limit)
 }
 
 // adopt takes over the process recorded in the pid file. One the runtime no

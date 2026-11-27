@@ -28,6 +28,9 @@ type NodeSpec struct {
 	PidPath    string      `json:"pid_path"`
 	Cosmovisor *Cosmovisor `json:"cosmovisor,omitempty"`
 	Container  *Container  `json:"container,omitempty"`
+	// memoryLimit is the GOMEMLIMIT setting of the next start, or empty to
+	// leave the node's environment as it is. It is never stored.
+	memoryLimit string
 }
 
 // Paths locates the supervisor's files in a lab directory.

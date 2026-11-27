@@ -253,6 +253,17 @@ func (s *supervisor) handle(req Request) (resp Response, quit bool) {
 	return resp, quit
 }
 
+// notRunning counts the nodes without a process.
+func (s *supervisor) notRunning() int {
+	count := 0
+	for _, n := range s.nodes {
+		if n.running() == nil {
+			count++
+		}
+	}
+	return count
+}
+
 func (s *supervisor) statuses() []NodeStatus {
 	out := make([]NodeStatus, len(s.nodes))
 	for i, n := range s.nodes {
@@ -272,6 +283,12 @@ func (s *supervisor) each(req Request) error {
 	if timeout <= 0 {
 		timeout = DefaultStopTimeout
 	}
+	// Size the memory share once for the whole batch before any goroutine
+	// attaches a new process and shrinks notRunning.
+	procs := 1
+	if req.Op == OpStart || req.Op == OpRestart {
+		procs = max(len(idx), s.notRunning())
+	}
 	errs := make([]error, len(idx))
 	var wg sync.WaitGroup
 	for k, i := range idx {
@@ -283,17 +300,17 @@ func (s *supervisor) each(req Request) error {
 				errs[k] = errors.New("supervisor is shutting down")
 				return
 			}
-			errs[k] = s.apply(n, req, timeout)
+			errs[k] = s.apply(n, req, timeout, procs)
 		})
 	}
 	wg.Wait()
 	return errors.Join(errs...)
 }
 
-func (s *supervisor) apply(n *node, req Request, timeout time.Duration) error {
+func (s *supervisor) apply(n *node, req Request, timeout time.Duration, procs int) error {
 	switch req.Op {
 	case OpStart:
-		if err := n.start(); err != nil {
+		if err := n.start(procs); err != nil {
 			return err
 		}
 		if s.syncCosmovisor(n, s.pending()) {
@@ -305,7 +322,7 @@ func (s *supervisor) apply(n *node, req Request, timeout time.Duration) error {
 	case OpKill:
 		return n.signal(syscall.SIGKILL, killTimeout)
 	case OpRestart:
-		return s.restart(n, req.Binary, req.Version, timeout)
+		return s.restart(n, req.Binary, req.Version, timeout, procs)
 	case OpConfigure:
 		if n.running() != nil {
 			return fmt.Errorf("node %d must be stopped before configuring arguments", n.spec.Index)
@@ -338,7 +355,7 @@ const binaryProbe = time.Second
 // A version is recorded once the node runs on its binary. Once the node
 // runs, a failure to persist is logged, not returned: the process state
 // is right, and reconcile repairs the files on the next start.
-func (s *supervisor) restart(n *node, binary, version string, timeout time.Duration) error {
+func (s *supervisor) restart(n *node, binary, version string, timeout time.Duration, procs int) error {
 	previous := n.currentSpec().Binary
 	if binary != "" {
 		if err := n.setBinary(binary); err != nil {
@@ -367,7 +384,10 @@ func (s *supervisor) restart(n *node, binary, version string, timeout time.Durat
 		}
 	}
 	logEnd := fileSize(n.currentSpec().LogPath)
-	if err := n.start(); err != nil {
+	if procs < 1 {
+		procs = max(1, s.notRunning())
+	}
+	if err := n.start(procs); err != nil {
 		return restore(err)
 	}
 	if binary != "" && binary != previous {

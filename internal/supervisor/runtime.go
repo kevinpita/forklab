@@ -61,6 +61,12 @@ func (hostRuntime) start(spec NodeSpec) (pidFile, func(<-chan struct{}) (exitInf
 		cmd = exec.Command(cv.Path, append([]string{"run"}, spec.Args...)...)
 		cmd.Env = cv.environ(spec.Home, os.Environ())
 	}
+	if spec.memoryLimit != "" {
+		if cmd.Env == nil {
+			cmd.Env = os.Environ()
+		}
+		cmd.Env = append(cmd.Env, spec.memoryLimit)
+	}
 	cmd.Dir = spec.Home
 	if err := detach(cmd, spec.LogPath); err != nil {
 		return pidFile{}, nil, err

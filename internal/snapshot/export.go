@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kevinpita/forklab/internal/memory"
 	"github.com/kevinpita/forklab/internal/progress"
 )
 
@@ -241,6 +242,8 @@ func runExport(ctx context.Context, bin, home string, args []string, out, logPat
 	h := sha256.New()
 	cmd := exec.CommandContext(ctx, bin, append([]string{"export", "--home", home}, args...)...)
 	cmd.Stdout, cmd.Stderr = io.MultiWriter(f, h), log
+	// The export holds the whole state several times over.
+	cmd.Env = memory.Env(os.Environ(), 1)
 	runErr := cmd.Run()
 	if err := errors.Join(stepError("export", bin, runErr, logPath), f.Close()); err != nil {
 		_ = os.Remove(partial)

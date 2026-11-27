@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/kevinpita/forklab/internal/genesis"
+	"github.com/kevinpita/forklab/internal/memory"
 	"github.com/kevinpita/forklab/internal/profile"
 	"github.com/kevinpita/forklab/internal/progress"
 	"github.com/kevinpita/forklab/internal/supervisor"
@@ -292,6 +293,9 @@ func loadExport(ctx context.Context, bin string, in ForkInput, report progress.R
 		return nil, err
 	}
 	report.Emit("snapshot.load", "Loading exported chain state", progress.Started)
+	// The rewrite holds several copies of the export. Near the available
+	// memory the collector then frees them sooner, at the cost of time.
+	memory.LimitSelf()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -754,6 +758,7 @@ func (c chainCLI) exec(step string, logOutput bool, args ...string) (cliResult, 
 	cmd := exec.CommandContext(c.ctx, c.bin, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Env = memory.Env(os.Environ(), 1)
 	_, _ = fmt.Fprintf(c.log, "$ %s %s\n", filepath.Base(c.bin), strings.Join(args, " "))
 	err := cmd.Run()
 	if logOutput {

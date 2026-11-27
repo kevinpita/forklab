@@ -9,8 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/kevinpita/forklab/internal/memory"
 )
 
 // fakeForkChain stands in for a chain binary: init writes the node files a fork
@@ -25,6 +28,7 @@ case " $* " in *" --help "*)
 esac
 while [ $# -gt 0 ]; do case "$1" in --home) home=$2;; esac; shift; done
 case "$cmd" in
+genesis) echo "$GOMEMLIMIT" > "$home/validate.memlimit";;
 init)
   mkdir -p "$home/config"
   cp "$FAKE_TESTDATA/config.toml" "$FAKE_TESTDATA/app.toml" "$FAKE_TESTDATA/node_key.json" "$home/config/"
@@ -253,4 +257,18 @@ func readGenesis(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+// Validating a forked genesis takes several times its size, so the chain
+// binary runs with a Go memory limit sized to the available memory.
+func TestForkBuildValidatesWithAMemoryLimit(t *testing.T) {
+	if _, known := memory.Available(); !known {
+		t.Skip("the available memory is unknown on this system")
+	}
+	t.Setenv("GOMEMLIMIT", "")
+	_, dir := buildFork(t, "mainnet-1")
+	got := strings.TrimSpace(string(readGenesis(t, filepath.Join(dir, "node0", "validate.memlimit"))))
+	if n, err := strconv.ParseUint(got, 10, 64); err != nil || n == 0 {
+		t.Fatalf("genesis validate ran with GOMEMLIMIT %q, want a byte count from the available memory", got)
+	}
 }

@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -19,6 +20,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/kevinpita/forklab/internal/memory"
 )
 
 // Container makes a node run in a container of the docker runtime instead
@@ -479,6 +482,11 @@ func runArgs(spec NodeSpec, rootless bool, image string) []string {
 		program, programArgs, files = cv.Path, append([]string{"run"}, spec.Args...), append(files, cv.Path)
 		env = append(env, cv.env(spec.Home)...)
 	}
+	// The container does not inherit the supervisor's environment: the
+	// user's own limit is passed on, else the one computed for this start.
+	if limit := cmp.Or(spec.memoryLimit, userMemoryLimit()); limit != "" {
+		env = append(env, limit)
+	}
 	env = append(env, "FORKLAB_BIN="+chain, "PATH="+filepath.Dir(chain)+":/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 
 	args := []string{"run", "-d", "--name", c.Name, "--label", labLabel + "=" + lab, "--hostname", spec.Name, "--network", c.Network, "--ip", c.IP, "--workdir", spec.Home, "--entrypoint", "sh"}
@@ -708,4 +716,13 @@ func removeContainers(specs []NodeSpec) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// userMemoryLimit is the Go memory limit set in the supervisor's
+// environment, as a KEY=VALUE pair, or empty.
+func userMemoryLimit() string {
+	if v := os.Getenv(memory.LimitEnv); v != "" {
+		return memory.LimitEnv + "=" + v
+	}
+	return ""
 }
