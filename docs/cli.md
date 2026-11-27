@@ -55,6 +55,10 @@ For tab completion and the `fl`, `flab`, and `flogs` helpers, see
 | `lab resume <name>` | Restore normal node arguments and verify commits resume |
 | `lab reset <name>` | Wipe chain data and replay from genesis (`--force` stops the lab first) |
 | `lab delete <name>` | Delete a stopped lab (`--force` stops the lab first) |
+| `lab checkpoint save <lab> <name>` | Copy a stopped lab's chain state, binaries, and upgrade state into a named checkpoint (`--force` stops the lab first and replaces a checkpoint of that name) |
+| `lab checkpoint restore <lab> <name>` | Put a stopped lab back in the state a checkpoint holds (`--force` stops the lab first) |
+| `lab checkpoint list <lab>` | List a lab's checkpoints with their height, versions, pending upgrade, and size |
+| `lab checkpoint delete <lab> <name>` | Delete a checkpoint |
 | `node list` | Show each node's state, pid or container, uptime, and binary; a pid marked `(cosmovisor)` is cosmovisor running the binary |
 | `node start <i\|all>` | Start a node or all nodes |
 | `node stop <i\|all>` | Stop with SIGTERM |
@@ -172,7 +176,7 @@ cat ~/.forklab/logs/demo/2026-11-27/*.jsonl |
 | `~/.config/forklab/profiles/` | User profiles |
 | `~/.forklab/bin/` | Binary cache |
 | `~/.forklab/snapshots/` | Snapshot downloads and exports |
-| `~/.forklab/labs/<lab>/` | Lab config, keyring and mnemonics, node homes and logs |
+| `~/.forklab/labs/<lab>/` | Lab config, keyring and mnemonics, node homes and logs, checkpoints |
 | `~/.forklab/logs/<lab>/<day>/<hour>.jsonl` | [Action log](#action-log), one JSON line per command |
 
 Set `FORKLAB_HOME` to move `~/.forklab`. [Profiles](profiles.md#where-profiles-live)

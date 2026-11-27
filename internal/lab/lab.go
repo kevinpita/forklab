@@ -6,6 +6,7 @@
 //	    nodes.json
 //	    keys/            test keyring and mnemonics.json
 //	    node0..N-1/      node home, node.log, node.pid
+//	    checkpoints/     saved chain states, see checkpoint.go
 package lab
 
 import (

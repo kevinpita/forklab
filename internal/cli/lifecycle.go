@@ -88,6 +88,27 @@ func downLab(ctx context.Context, dir string, timeout time.Duration) ([]supervis
 	return nodes, true, nil
 }
 
+// requireDown makes sure nothing of the lab runs before a command rewrites
+// or copies its chain data. With force a running lab is brought down first;
+// without it a lab whose nodes run is refused. A supervisor that has no
+// node left is always stopped: it holds each node's binary and the upgrade
+// state in memory, and would start nodes from that instead of the files.
+func requireDown(ctx context.Context, name, dir string, force bool) error {
+	if !force {
+		live, err := supervisor.LiveNodes(dir)
+		if err != nil {
+			return err
+		}
+		if len(live) > 0 || running(dir) {
+			return fmt.Errorf("lab %s: %w; stop it first with forklab lab down %s, or pass --force", name, lab.ErrRunning, name)
+		}
+	}
+	if _, _, err := downLab(ctx, dir, supervisor.DefaultStopTimeout); err != nil {
+		return fmt.Errorf("lab %s: down: %w", name, err)
+	}
+	return nil
+}
+
 type upNode struct {
 	supervisor.NodeStatus
 	Height int64 `json:"height"`
@@ -296,18 +317,8 @@ func newLabResetCmd(a *app) *cobra.Command {
 				return err
 			}
 			actionLab = c.Name
-			if force {
-				if _, _, err := downLab(cmd.Context(), dir, supervisor.DefaultStopTimeout); err != nil {
-					return fmt.Errorf("lab %s: down: %w", c.Name, err)
-				}
-			} else {
-				live, err := supervisor.LiveNodes(dir)
-				if err != nil {
-					return err
-				}
-				if len(live) > 0 || running(dir) {
-					return fmt.Errorf("lab %s: %w; stop it first with forklab lab down %s, or pass --force", c.Name, lab.ErrRunning, c.Name)
-				}
+			if err := requireDown(cmd.Context(), c.Name, dir, force); err != nil {
+				return err
 			}
 			p, err := c.Profile.Profile()
 			if err != nil {

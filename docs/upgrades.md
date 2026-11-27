@@ -187,10 +187,11 @@ forklab upgrade recover --lab xrp --version 11.2.0
 
 `--previous` switches each node to its recorded previous binary and skips the
 failed upgrade height. It keeps existing chain data; it does not restore a
-checkpoint. `--version` retries the pending upgrade with a version from the
-lab's profile. Recovery disables automatic swapping before changing nodes
-and succeeds only after every node runs its intended binary and produces
-fresh blocks past the upgrade height.
+checkpoint. To go back to an earlier state, restore one you saved with
+[`lab checkpoint`](#checkpoints). `--version` retries the pending upgrade
+with a version from the lab's profile. Recovery disables automatic swapping
+before changing nodes and succeeds only after every node runs its intended
+binary and produces fresh blocks past the upgrade height.
 
 `upgrade status` keeps the pending plan, previous binaries, and node errors
 available when the chain is down. The TUI shows the recovery action above
@@ -204,6 +205,83 @@ Upgrade and cancel proposals are regular proposals by default. Pass
 submit an expedited one. forklab then uses the chain's expedited voting period
 and expedited minimum deposit, so the smallest valid `--in` shrinks. The
 built-in profiles set the expedited voting period to 20s.
+
+## Checkpoints
+
+A checkpoint is a named copy of a lab's chain state. A restore puts the lab
+back in that state, so it continues from the checkpoint as it would have
+when you saved it. Use one to run the same upgrade again from identical
+state, for example after a migration finishes with a wrong result, or to
+compare two candidate binaries. `lab reset` replays from genesis instead,
+which is slow in a forked lab and loses every transaction made since.
+
+```sh
+forklab upgrade schedule 11.2.0 --in 45 --no-wait
+forklab lab checkpoint save xrp pre-upgrade --force
+forklab lab up xrp                                     # the upgrade runs
+forklab lab checkpoint restore xrp pre-upgrade --force
+forklab lab up xrp                                     # and runs again
+forklab lab checkpoint list xrp
+forklab lab checkpoint delete xrp pre-upgrade
+```
+
+To compare binaries, save before `upgrade schedule`, then restore, start the
+lab, and schedule one candidate at a time.
+
+`save` and `restore` need the lab down, because every node must be stopped
+while its data is copied. Like `lab reset`, they refuse a running lab,
+`--force` brings it down first, and they leave it down: continue with
+`lab up`, or with `lab resume` when the checkpoint holds a pause. On `save`,
+`--force` also replaces a checkpoint of the same name. `list` and `delete`
+work while the lab runs.
+
+A checkpoint holds, for every node:
+
+- every entry of the node home except `config/`, `node.log`, `node.pid`,
+  and the `keyring-test` link. That is `data/` (application database, block
+  store, state, `priv_validator_state.json`, `upgrade-info.json`) and any
+  other directory the chain keeps there, such as `wasm/`;
+- the `cosmovisor/` tree with its `current` link, in a cosmovisor lab;
+- the binary, version, and arguments the node runs with (`nodes.json` and
+  the node versions of `lab.yaml`).
+
+It also holds the lab's `upgrade.json` (the pending plan, each node's halt,
+and the completed plan) and `pause.json`. So a checkpoint saved with a plan
+pending makes the upgrade run again after a restore, with the automatic
+swap, and one saved during a `lab pause` restores a paused lab.
+
+Genesis, keys, and node configuration never change and are not copied.
+`node.log` only grows: a restore keeps the lines of the run it undoes. It
+removes a `node.pid` that a killed supervisor left, so the supervisor reads
+the log from its end on the next start and does not act on a halt line of
+that run.
+
+`height` in the output is the highest height a validator had signed when
+the lab stopped: the last committed block, or the one after it. The chain's
+clock is not part of the state. The first block after a restore carries the
+current time, so a proposal whose voting period ended in the meantime is
+tallied in that block.
+
+Checkpoints are in `<lab>/checkpoints/<name>/`, and `lab delete` removes
+them with the lab. Where the file system can clone files, as btrfs does and
+XFS does when it was made with reflink support, a checkpoint shares its
+blocks with the lab's files and takes space only as the chain rewrites
+them; `reflink` in the output says so. Elsewhere a save needs the size of
+every node's chain state, and a restore needs the size of the checkpoint
+once more while it runs. forklab checks the free space first. In a
+cosmovisor lab the size includes each node's copies of the binaries.
+
+A restore first copies the checkpoint next to the lab's data and then swaps
+it in, so a copy that fails leaves the lab as it was. If the swap itself is
+interrupted, run the restore again.
+
+> [!NOTE]
+> A checkpoint names its binaries by path. A restore fails with
+> `a binary of the checkpoint is gone` when a node's binary, cosmovisor, or
+> the pending plan's binary no longer exists: put the file back, or fetch
+> the version again with `forklab binary fetch`. A checkpoint also belongs
+> to the lab directory it was saved in and cannot be restored into another
+> lab.
 
 ## Reset after an upgrade
 

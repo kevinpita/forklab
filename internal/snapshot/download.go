@@ -171,7 +171,7 @@ func Download(ctx context.Context, client *http.Client, rawURL, dir string, prog
 	}
 
 	if total >= 0 {
-		if err := checkFreeSpace(dir, total-offset, ""); err != nil {
+		if err := CheckFreeSpace(dir, total-offset, ""); err != nil {
 			return "", err
 		}
 	}
@@ -277,9 +277,9 @@ func parseContentRange(v string) (start, size int64, err error) {
 // ErrNoSpace is returned before a download or export that cannot fit on disk.
 var ErrNoSpace = errors.New("not enough disk space")
 
-// checkFreeSpace fails with ErrNoSpace when dir has less than need bytes
+// CheckFreeSpace fails with ErrNoSpace when dir has less than need bytes
 // free. A non-empty basis explains how need was estimated.
-func checkFreeSpace(dir string, need int64, basis string) error {
+func CheckFreeSpace(dir string, need int64, basis string) error {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(dir, &st); err != nil {
 		return fmt.Errorf("check free space in %s: %w", dir, err)

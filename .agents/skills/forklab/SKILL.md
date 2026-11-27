@@ -19,8 +19,10 @@ description: "Use for any localnet or local chain work on Cosmos SDK chains: sta
 4. Read the guide's linked topic for the task when available. Inspect current
    state and choose the operation that matches the request, including whether a
    proposal needs a draft, an export, or submission. For recovery, read
-   persisted upgrade state even when RPC is unavailable. Before an upgrade or
-   a binary change, read `cosmovisor` and `runtime` in `lab show <lab>
+   persisted upgrade state even when RPC is unavailable. To return a lab to
+   an earlier state, use `lab checkpoint restore` with a checkpoint that
+   `lab checkpoint save` made; `upgrade recover` does not go back. Before an
+   upgrade or a binary change, read `cosmovisor` and `runtime` in `lab show <lab>
    --json`: with `cosmovisor` set, cosmovisor switches the binaries and
    forklab only delivers them; with `runtime` `docker`, each node is a
    container and has no pid.

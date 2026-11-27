@@ -79,6 +79,10 @@ const (
 	actLabReset
 	actLabDelete
 	actLabMnemonics
+	actCheckpointSave
+	actCheckpointList
+	actCheckpointRestore
+	actCheckpointDelete
 	actNodeRestartOn
 	actUpgradeSchedule
 	actUpgradeRecover
@@ -290,6 +294,11 @@ var catalog = []binding{
 		runs(labForce("delete"), "Delete lab %s and everything in its directory? A running lab is stopped first.", true),
 	bind(actLabMnemonics, scopeLabs, "Show keys and mnemonics", "m").foot(15, "mnemonics").onlyIf(hasLab).
 		runs(func(m *Model) Command { return append(labCmd("show")(m), "--show-mnemonics") }, "", false).shows(),
+	bind(actCheckpointSave, scopeLabs, "Save checkpoint", "s").foot(16, "checkpoint").onlyIf(hasLab).opens(checkpointSaveSpec),
+	bind(actCheckpointRestore, scopeLabs, "Restore checkpoint", "r").foot(17, "restore").onlyIf(hasLab).opens(checkpointSpec("restore")),
+	bind(actCheckpointList, scopeLabs, "List checkpoints", "C").onlyIf(hasLab).
+		runs(func(m *Model) Command { l, _ := m.selectedLab(); return Command{"lab", "checkpoint", "list", l.Name} }, "", false).shows(),
+	bind(actCheckpointDelete, scopeLabs, "Delete checkpoint", "X").onlyIf(hasLab).opens(checkpointSpec("delete")),
 
 	bind(actProposalNew, scopeProposals, "New proposal", "n").foot(10, "new").onlyIf(chainUp).opens(govSubmitSpec),
 	bind(actProposalExport, scopeProposals, "Export proposal record", "s").foot(12, "export").onlyIf(hasProposal).opens(proposalExportSpec),

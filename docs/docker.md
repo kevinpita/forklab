@@ -136,9 +136,10 @@ forklab mounts into each container, at the same path as on the host:
 | `/nix/store`, when the host has one | read-only |
 
 Node homes, logs, and keys therefore stay in the lab directory, and
-`node logs`, `lab reset`, and `lab delete` work on them as usual. An upgrade
-does not rebuild anything: the supervisor starts a new container with the new
-binary mounted, or cosmovisor switches to the binary in the node home.
+`node logs`, `lab reset`, `lab checkpoint`, and `lab delete` work on them as
+usual. An upgrade does not rebuild anything: the supervisor starts a new
+container with the new binary mounted, or cosmovisor switches to the binary
+in the node home.
 
 ## File ownership
 
