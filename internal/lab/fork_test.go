@@ -50,6 +50,23 @@ func nodePubKey(name string) string {
 // fixture and returns the lab config with its partial directory.
 func buildFork(t *testing.T, chainID string) (Config, string) {
 	t.Helper()
+	b, log := forkBuilder(t, chainID)
+	c, err := b.build()
+	if err == nil {
+		err = b.finish(&c)
+	}
+	if err != nil {
+		t.Fatalf("build: %v\n%s", err, log.String())
+	}
+	if err := os.WriteFile(filepath.Join(b.partial, "create.log"), log.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return c, b.partial
+}
+
+// forkBuilder prepares the builder buildFork runs.
+func forkBuilder(t *testing.T, chainID string) (*builder, *bytes.Buffer) {
+	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "chaind")
 	if err := os.WriteFile(bin, []byte(fakeForkChain), 0o755); err != nil {
@@ -79,18 +96,25 @@ func buildFork(t *testing.T, chainID string) (Config, string) {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	b := builder{in: in, p: p.Profile, dir: filepath.Join(dir, "fork"), partial: partial, ports: ports, exported: exported, cli: chainCLI{ctx: context.Background(), bin: bin, log: &log}}
-	c, err := b.build()
-	if err == nil {
-		err = b.finish(&c)
+	return &builder{in: in, p: p.Profile, dir: filepath.Join(dir, "fork"), partial: partial, ports: ports, exported: exported, cli: chainCLI{ctx: context.Background(), bin: bin, log: &log}}, &log
+}
+
+// The chain binary that validates a forked genesis needs several times its
+// size, so the builder must not still hold the document then.
+func TestForkBuildReleasesTheGenesisBeforeValidating(t *testing.T) {
+	b, log := forkBuilder(t, "mainnet-1")
+	if b.exported.genesis == nil {
+		t.Fatal("the builder starts without the exported genesis")
 	}
-	if err != nil {
+	if _, err := b.build(); err != nil {
 		t.Fatalf("build: %v\n%s", err, log.String())
 	}
-	if err := os.WriteFile(filepath.Join(partial, "create.log"), log.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
+	if b.exported.genesis != nil {
+		t.Fatal("the builder still holds the parsed genesis after the build")
 	}
-	return c, partial
+	if !strings.Contains(log.String(), "genesis validate") {
+		t.Fatalf("the genesis was not validated:\n%s", log.String())
+	}
 }
 
 func TestForkBuildTakesOverTheLargestValidatorsForTheNodes(t *testing.T) {

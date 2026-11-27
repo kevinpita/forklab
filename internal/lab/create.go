@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -376,6 +377,17 @@ func (b *builder) build() (Config, error) {
 	if err := b.writeGenesis(g, string(c.Mode)+"_patches", patches); err != nil {
 		return Config{}, err
 	}
+	// The genesis is on disk. A forked one is large, and the chain binary
+	// that validates it next needs several times its size: give the memory
+	// of the parsed and the encoded document back first. g is not used
+	// again, so the fork's export state holds the last reference.
+	if b.exported != nil {
+		b.exported.genesis = nil
+	}
+	debug.FreeOSMemory()
+	if err := b.validateGenesis(); err != nil {
+		return Config{}, err
+	}
 	b.in.Reporter.Emit("lab.genesis", "Genesis validated", progress.Completed)
 	b.noColor = b.cli.helpHas([]string{"start"}, "--log_no_color")
 	return c, nil
@@ -559,7 +571,8 @@ func (b *builder) forkGenesis(c Config) (*genesis.Genesis, error) {
 }
 
 // writeGenesis applies the gov patch and the profile's mode patches, then
-// installs the result in every node and validates it.
+// installs the result in every node: written once, to node0, and copied
+// from there.
 func (b *builder) writeGenesis(g *genesis.Genesis, patchName string, patches genesis.Patcher) error {
 	if err := genesis.GovPatch(g, genesis.GovParams{
 		VotingPeriod:          b.p.Gov.VotingPeriod,
@@ -575,16 +588,28 @@ func (b *builder) writeGenesis(g *genesis.Genesis, patchName string, patches gen
 	if err != nil {
 		return err
 	}
-	for i := range b.in.Validators {
-		if err := os.WriteFile(b.genesisPath(i), data, 0o644); err != nil {
+	if err := os.WriteFile(b.genesisPath(0), data, 0o644); err != nil {
+		return err
+	}
+	for i := 1; i < b.in.Validators; i++ {
+		dst := b.genesisPath(i)
+		if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err := copyFile(b.genesisPath(0), dst, 0o644); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+// validateGenesis has the chain binary check the genesis installed in node0.
+func (b *builder) validateGenesis() error {
 	validate := []string{"genesis", "validate"}
 	if !b.cli.helpHas([]string{"genesis"}, " validate ") {
 		validate = []string{"validate-genesis"}
 	}
-	_, err = b.cli.run("validate genesis", append(validate, "--home", b.home(0))...)
+	_, err := b.cli.run("validate genesis", append(validate, "--home", b.home(0))...)
 	return err
 }
 
