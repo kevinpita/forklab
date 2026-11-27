@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -42,6 +43,37 @@ func TestVersionHuman(t *testing.T) {
 	code, stdout, _ := run("version")
 	if code != 0 || !strings.HasPrefix(stdout, "forklab dev (") {
 		t.Errorf("code = %d, stdout = %q", code, stdout)
+	}
+}
+
+func TestBuildVersion(t *testing.T) {
+	vcs := func(version string, settings ...string) *debug.BuildInfo {
+		info := &debug.BuildInfo{Main: debug.Module{Version: version}}
+		for i := 0; i < len(settings); i += 2 {
+			info.Settings = append(info.Settings, debug.BuildSetting{Key: settings[i], Value: settings[i+1]})
+		}
+		return info
+	}
+	const rev = "0123456789abcdef0123456789abcdef01234567"
+	tests := []struct {
+		name    string
+		ldflags string
+		info    *debug.BuildInfo
+		want    string
+	}{
+		{"ldflags wins", "v0.2.0-3-gabc", vcs("v0.2.0", "vcs.revision", rev), "v0.2.0-3-gabc"},
+		{"module version", "", vcs("v0.2.0", "vcs.revision", rev), "v0.2.0"},
+		{"vcs revision", "", vcs("(devel)", "vcs.revision", rev, "vcs.modified", "false"), "0123456789ab"},
+		{"dirty vcs revision", "", vcs("", "vcs.revision", rev, "vcs.modified", "true"), "0123456789ab-dirty"},
+		{"devel without vcs", "", vcs("(devel)"), "dev"},
+		{"no build info", "", nil, "dev"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := buildVersion(tt.ldflags, tt.info); got != tt.want {
+				t.Errorf("version = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

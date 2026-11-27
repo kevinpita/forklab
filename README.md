@@ -67,7 +67,7 @@ completions and the agent skill at `share/forklab/.agents/skills/forklab`.
 The version that the package reports is the commit hash.
 
 > [!NOTE]
-> A `go install` build reports its version as `dev`.
+> A `go install` build reports its module version, for example `v0.2.0`.
 
 Profiles with `git` or `src` binaries build the chain from source, so they need
 `git` and Go on the machine.
