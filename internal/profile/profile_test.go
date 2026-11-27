@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/kevinpita/forklab/internal/profile"
 )
 
@@ -69,6 +71,19 @@ func TestValidateNamesFieldPath(t *testing.T) {
 		{"port out of range", func(d *profile.Document) {
 			d.ExtraPorts = map[string]map[string]int{"app.toml": {"json-rpc.address": 70000}}
 		}, []string{"extra_ports[app.toml][json-rpc.address]"}},
+		{"in place without a command", func(d *profile.Document) { d.InPlace = &profile.InPlaceDocument{} }, []string{"in_place.start"}},
+		{"unknown var in the in place command", func(d *profile.Document) {
+			d.InPlace = &profile.InPlaceDocument{Start: []string{"testnet", "{operator}", "{home}"}}
+		}, []string{"in_place.start[2]"}},
+		{"add validator message that is not JSON", func(d *profile.Document) {
+			d.InPlace = &profile.InPlaceDocument{Start: []string{"testnet"}, AddValidator: `{"@type": "/x.Msg", "pubkey": {moniker}}`}
+		}, []string{"in_place.add_validator"}},
+		{"add validator message without a type", func(d *profile.Document) {
+			d.InPlace = &profile.InPlaceDocument{Start: []string{"testnet"}, AddValidator: `{"authority": "{authority}"}`}
+		}, []string{"in_place.add_validator"}},
+		{"unknown var in the add validator message", func(d *profile.Document) {
+			d.InPlace = &profile.InPlaceDocument{Start: []string{"testnet"}, AddValidator: `{"@type": "/x.Msg", "key": "{validator_privkey}"}`}
+		}, []string{"in_place.add_validator"}},
 		{"no binaries", func(d *profile.Document) { d.Binaries = nil }, []string{"binaries"}},
 		{"two sources", func(d *profile.Document) {
 			d.Binaries["1.0.0"] = profile.BinaryDocument{URL: "https://x", Path: "/bin/simd"}
@@ -369,5 +384,54 @@ func TestDefaultStoreDir(t *testing.T) {
 				t.Errorf("Dir = %q, %v; want %q", s.Dir, err, tt.want)
 			}
 		})
+	}
+}
+
+// A profile declares how its chain forks a snapshot in place; without the
+// declaration the profile has no such method. The built-in xrplevm profile
+// has it, with a way to add validators, and simd has none.
+func TestInPlaceDeclaration(t *testing.T) {
+	store := profile.Store{Dir: t.TempDir()}
+	simd, err := store.Get("simd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if simd.Profile.InPlace != nil {
+		t.Fatalf("simd declares in_place %+v, but its binary has no such command", simd.Profile.InPlace)
+	}
+	x, err := store.Get("xrplevm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ip := x.Profile.InPlace
+	if ip == nil || len(ip.Start) == 0 || ip.Start[0] != "unsafe-start-local-validator" {
+		t.Fatalf("xrplevm in_place = %+v, want the exrpd command", ip)
+	}
+	for _, v := range profile.InPlaceStartVars {
+		if !slices.ContainsFunc(ip.Start, func(a profile.Template) bool { return strings.Contains(string(a), "{"+v+"}") }) {
+			t.Errorf("xrplevm in_place.start does not use {%s}", v)
+		}
+	}
+	for _, v := range profile.InPlaceValidatorVars {
+		if !strings.Contains(string(ip.AddValidator), "{"+v+"}") {
+			t.Errorf("xrplevm in_place.add_validator does not use {%s}", v)
+		}
+	}
+	// A nested object without variables is JSON, not a variable.
+	doc := x.Doc
+	doc.InPlace = &profile.InPlaceDocument{Start: []string{"testnet"}, AddValidator: `{"@type": "/x.Msg", "description": {"moniker": "m"}, "pubkey": {consensus_pubkey}}`}
+	if _, err := doc.Profile(); err != nil {
+		t.Fatalf("a message with a plain nested object was rejected: %v", err)
+	}
+}
+
+func TestUnknownInPlaceFieldIsAnError(t *testing.T) {
+	data, err := yaml.Marshal(validDoc())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = profile.Decode(append(data, []byte("in_place: {start: [testnet], stop: [now]}\n")...))
+	if err == nil || !strings.Contains(err.Error(), "stop") {
+		t.Fatalf("error %v, want the unknown in_place field named", err)
 	}
 }

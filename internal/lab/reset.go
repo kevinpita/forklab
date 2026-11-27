@@ -61,6 +61,9 @@ func Reset(ctx context.Context, dir, binary string) ([]ResetMethod, error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.InPlace() {
+		return nil, fmt.Errorf("lab %s: %w", c.Name, ErrNoReplay)
+	}
 	if err := control.Clear(dir); err != nil {
 		return nil, err
 	}

@@ -22,3 +22,9 @@ binaries:
 snapshots:
   polkachu: "https://polkachu.com/tendermint_snapshots/xrp"
 patches_file: builtin:xrplevm.yaml
+# exrpd forks a node home in place: the command replaces the validator set
+# with one validator and runs the node. More validators are added by a
+# proposal to x/poa, which gives each a power of 1.
+in_place:
+  start: ["unsafe-start-local-validator", "--validator-operator", "{operator}", "--validator-pubkey", "{validator_pubkey}", "--validator-privkey", "{validator_privkey}", "--accounts-to-fund", "{accounts}"]
+  add_validator: '{"@type": "/poa.MsgAddValidator", "authority": "{authority}", "validator_address": "{operator_address}", "description": {"moniker": "{moniker}"}, "pubkey": {consensus_pubkey}}'

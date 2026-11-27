@@ -20,9 +20,11 @@ import (
 // fakeForkChain stands in for a chain binary: init writes the node files a fork
 // needs (FAKE_TESTDATA points at the simd config samples), keys add prints
 // a key, help output advertises the modern flags, and everything else
-// succeeds. genesis validate records the Go memory limit it ran with.
+// succeeds. testnet-fork stands in for a chain's in-place command: it
+// records its arguments and becomes the fake node of inplace_test.go.
+// genesis validate records the Go memory limit it ran with.
 const fakeForkChain = `#!/bin/sh
-cmd=$1 name=$2 key=$3
+cmd=$1 name=$2 key=$3 ARGS="$*"
 case " $* " in *" --help "*)
   case "$cmd" in keys) echo "--key-type";; genesis) echo " validate ";; esac
   exit 0;;
@@ -33,9 +35,10 @@ genesis) echo "$GOMEMLIMIT" > "$home/validate.memlimit";;
 init)
   mkdir -p "$home/config"
   cp "$FAKE_TESTDATA/config.toml" "$FAKE_TESTDATA/app.toml" "$FAKE_TESTDATA/node_key.json" "$home/config/"
-  echo "{\"address\":\"0A8C9CFF520E\",\"pub_key\":{\"type\":\"tendermint/PubKeyEd25519\",\"value\":\"$(eval echo "\$PUBKEY_$name")\"}}" > "$home/config/priv_validator_key.json"
-  echo '{"chain_id":"unused","app_state":{}}' > "$home/config/genesis.json";;
+  echo "{\"address\":\"0A8C9CFF520E\",\"pub_key\":{\"type\":\"tendermint/PubKeyEd25519\",\"value\":\"$(eval echo "\$PUBKEY_$name")\"},\"priv_key\":{\"type\":\"tendermint/PrivKeyEd25519\",\"value\":\"PRIVATE-$name\"}}" > "$home/config/priv_validator_key.json"
+  echo '{"chain_id":"unused","initial_height":1,"app_state":{}}' > "$home/config/genesis.json";;
 keys)
+  if [ "$name" = show ]; then echo "cosmosvaloper1$key"; exit 0; fi
   case "$key" in
   gov) addr=cosmos1gzmusu4l83ndww92l6lqrngvnjlmrnlxlc033f;;
   test0) addr=cosmos1mmnpa2hxpmygt0nclqezlyh0qf28f00yjrnexx;;
@@ -43,6 +46,11 @@ keys)
   *) echo "unexpected key $key" >&2; exit 1;;
   esac
   echo "{\"name\":\"$key\",\"address\":\"$addr\",\"mnemonic\":\"words for $key\"}";;
+testnet-fork)
+  echo "$ARGS" > "$home/inplace.args"
+  test -d "$home/data/application.db" || { echo "no snapshot data in $home" >&2; exit 1; }
+  FORKLAB_FAKE_NODE=1 exec "$FAKE_NODE" "$home";;
+q) echo '{"params":{"voting_period":"20s","expedited_voting_period":"10s","min_deposit":[{"denom":"stake","amount":"1"}]}}';;
 esac
 `
 
@@ -92,7 +100,7 @@ func forkBuilder(t *testing.T, chainID string) (*builder, *bytes.Buffer) {
 			return "/snapshots/mainnet.tar.lz4", "../genesis/testdata/simd_export.json", nil
 		}},
 	}
-	exported, err := loadExport(context.Background(), bin, *in.Fork, in.Validators, nil, nil)
+	exported, err := loadExport(context.Background(), bin, *in.Fork, in.Validators, false, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,11 +315,14 @@ func TestMemoryWarningComparesTheEstimateWithTheAvailableMemory(t *testing.T) {
 func TestWarnMemoryReachesTheProgressStreamAndTheWarningWriter(t *testing.T) {
 	var events []progress.Event
 	var text bytes.Buffer
-	warnMemory(100<<20, 64<<30, 2, func(e progress.Event) { events = append(events, e) }, &text)
+	warnMemory(100<<20, 64<<30, 2, true, func(e progress.Event) { events = append(events, e) }, &text)
 	if len(events) != 0 || text.Len() != 0 {
 		t.Fatalf("a fork that fits warned: %v %q", events, text.String())
 	}
-	warnMemory(1<<30, 16<<30, 2, func(e progress.Event) { events = append(events, e) }, &text)
+	warnMemory(1<<30, 16<<30, 2, false, func(e progress.Event) { events = append(events, e) }, &text)
+	if strings.Contains(text.String(), "--fork-method") {
+		t.Fatalf("the warning names a fork method the profile does not declare: %q", text.String())
+	}
 	if len(events) != 1 || events[0].Phase != "snapshot.memory" || !strings.HasPrefix(events[0].Message, "Warning:") || !strings.Contains(events[0].Detail, "50.0 GiB") {
 		t.Fatalf("events %+v, want one snapshot.memory warning with the estimate", events)
 	}
@@ -320,6 +331,16 @@ func TestWarnMemoryReachesTheProgressStreamAndTheWarningWriter(t *testing.T) {
 	}
 	if _, ok := progress.Decode(mustJSON(t, events[0])); !ok {
 		t.Fatalf("the warning event %+v is not a valid progress event", events[0])
+	}
+}
+
+// forklab does not change the fork method by itself, but the warning names
+// the one without an export when the profile declares it.
+func TestWarnMemoryNamesTheForkInPlaceWhenTheProfileDeclaresIt(t *testing.T) {
+	var text bytes.Buffer
+	warnMemory(1<<30, 16<<30, 2, true, nil, &text)
+	if !strings.Contains(text.String(), "--fork-method in-place (docs/fork-mode.md#fork-in-place)") {
+		t.Fatalf("warning %q does not name the fork in place", text.String())
 	}
 }
 

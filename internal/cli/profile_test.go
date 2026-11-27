@@ -436,3 +436,33 @@ func TestProfileImportErrorsAndText(t *testing.T) {
 		}
 	}
 }
+
+// in_place is set with flags like every other field: the command's
+// arguments replace the list, the message is one value, and --no-in-place
+// removes the section. An edit keeps what it does not name.
+func TestProfileInPlaceFlags(t *testing.T) {
+	t.Setenv("FORKLAB_CONFIG_DIR", t.TempDir())
+	inPlace := func() *profile.InPlaceDocument {
+		t.Helper()
+		return runJSON(t, 0, "profile", "show", "xrplevm").Data.Profile.InPlace
+	}
+	builtin := inPlace()
+	if builtin == nil || builtin.Start[0] != "unsafe-start-local-validator" || builtin.AddValidator == "" {
+		t.Fatalf("built-in xrplevm in_place = %+v", builtin)
+	}
+	runJSON(t, 0, "profile", "edit", "xrplevm", "--in-place-arg", "testnet", "--in-place-arg", "{operator}")
+	if got := inPlace(); strings.Join(got.Start, " ") != "testnet {operator}" || got.AddValidator != builtin.AddValidator {
+		t.Fatalf("after --in-place-arg in_place = %+v, want the new command and the message kept", got)
+	}
+	runJSON(t, 0, "profile", "edit", "xrplevm", "--in-place-add-validator", `{"@type": "/x.MsgAdd", "pubkey": {consensus_pubkey}}`)
+	if got := inPlace(); !strings.Contains(got.AddValidator, "/x.MsgAdd") || strings.Join(got.Start, " ") != "testnet {operator}" {
+		t.Fatalf("after --in-place-add-validator in_place = %+v", got)
+	}
+	if code, _, stderr := run("profile", "edit", "xrplevm", "--in-place-arg", "{home}"); code == 0 || !strings.Contains(stderr, "in_place.start[0]") {
+		t.Fatalf("an unknown variable: exit %d, want the field named: %s", code, stderr)
+	}
+	runJSON(t, 0, "profile", "edit", "xrplevm", "--no-in-place")
+	if got := inPlace(); got != nil {
+		t.Fatalf("after --no-in-place in_place = %+v, want none", got)
+	}
+}

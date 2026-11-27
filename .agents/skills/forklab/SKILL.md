@@ -30,7 +30,8 @@ description: "Use for any localnet or local chain work on Cosmos SDK chains: sta
    upgrade or a binary change, read `cosmovisor` and `runtime` in `lab show <lab>
    --json`: with `cosmovisor` set, cosmovisor switches the binaries and
    forklab only delivers them; with `runtime` `docker`, each node is a
-   container and has no pid.
+   container and has no pid. With `fork.method` `in-place`, node0 holds
+   nearly all the voting power and `lab reset` is not available.
    Finish with the target, operation, and relevant current state established.
 5. Execute the requested work using `--json` where supported. Parse the
    output as specified below, and inspect the process exit status. On a fork

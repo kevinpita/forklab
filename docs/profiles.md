@@ -29,7 +29,7 @@ built-in profile saves a user copy.
   source (see [Binary sources](#binary-sources)).
 - `xrplevm` is XRPL EVM, binary `exrpd`. It downloads the 11.1.1 and 11.2.0
   release binaries, forks from the `polkachu` snapshot, and keeps the mainnet
-  chain id `xrplevm_1440000-1`.
+  chain id `xrplevm_1440000-1`. It declares [`in_place`](#in_place).
 
 Both set a 30s voting period and a 20s expedited voting period. Run
 `forklab profile show <name>` to read one in full.
@@ -129,6 +129,7 @@ The result, as text and in `--json`, lists:
 | `patches_file` | Optional YAML file containing fresh and fork corrections |
 | `fresh_patches` | gojq expressions applied last to a fresh genesis |
 | `fork_patches` | gojq expressions applied last to a forked genesis |
+| `in_place` | How the chain's binary forks a snapshot in place (see [in_place](#in_place)) |
 
 Templates can use `{version}`, `{os}` (`linux`), `{Os}` (`Linux`), `{arch}`,
 and `{chain_id}`.
@@ -182,6 +183,45 @@ without a patch file or inline filters run with no custom corrections.
 
 Each lab stores the resolved filters in its own profile copy, so moving,
 editing, or deleting the original patch file does not change an existing lab.
+
+## in_place
+
+Some chain binaries have a command that turns a node home holding mainnet
+state into a local chain with one validator. `in_place` declares it, which
+enables [`lab create --fork-method in-place`](fork-mode.md#fork-in-place). A
+profile without it gets an error when that method is requested.
+
+```yaml
+in_place:
+  start: ["unsafe-start-local-validator", "--validator-operator", "{operator}", "--validator-pubkey", "{validator_pubkey}", "--validator-privkey", "{validator_privkey}", "--accounts-to-fund", "{accounts}"]
+  add_validator: '{"@type": "/poa.MsgAddValidator", "authority": "{authority}", "validator_address": "{operator_address}", "description": {"moniker": "{moniker}"}, "pubkey": {consensus_pubkey}}'
+```
+
+`start` is the command, as arguments of the chain binary. It must rewrite the
+state for one local validator and then run the node. forklab adds `--home`,
+waits until the node has committed blocks, and stops it with SIGTERM. Besides
+the profile variables, the arguments can use:
+
+| Variable | Value |
+|----------|-------|
+| `{operator}` | Validator operator address of the lab's `gov` key |
+| `{validator_pubkey}`, `{validator_privkey}` | Base64 consensus key pair of `node0` |
+| `{accounts}` | Addresses of the `gov` and test accounts, separated by commas |
+
+`add_validator` is optional. It is one governance message, as JSON, that
+makes one more node a validator. Without it the method only builds labs with
+one validator. forklab puts one such message per extra node into a single
+proposal, which the `gov` key submits and votes for. Its variables:
+
+| Variable | Value |
+|----------|-------|
+| `{authority}` | Address of the gov module account |
+| `{operator_address}` | Account address of the new validator's operator key, `val1`, `val2`, ... |
+| `{moniker}` | The node's name |
+| `{consensus_pubkey}` | The node's consensus public key as the JSON object `comet show-validator` prints |
+
+Set the section with `--in-place-arg` (repeat it for each argument) and
+`--in-place-add-validator`, and remove it with `--no-in-place`.
 
 ## Binary sources
 

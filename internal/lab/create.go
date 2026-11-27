@@ -67,6 +67,11 @@ type ForkInput struct {
 	// binary, returning the archive and the exported genesis path. It runs
 	// after Binary, since it may download and export gigabytes.
 	Export func(ctx context.Context, bin string) (archive, exported string, err error)
+	// InPlace, when set, selects the fork in place: there is no export, and
+	// the profile's in_place command rewrites the snapshot instead. It
+	// fetches the snapshot and extracts its data into the node home, and
+	// returns the archive.
+	InPlace func(ctx context.Context, home string) (archive string, err error)
 }
 
 // Genesis amounts. The stake gives every validator real voting power for a
@@ -105,6 +110,12 @@ func (l Labs) Create(ctx context.Context, in CreateInput) (Config, string, error
 	if in.Validators < 1 {
 		return Config{}, "", fmt.Errorf("lab %s: need at least one validator", in.Name)
 	}
+	inPlace := in.Fork != nil && in.Fork.InPlace != nil
+	if inPlace {
+		if err := CheckInPlace(in.Profile.Profile, in.Validators, in.Runtime); err != nil {
+			return Config{}, "", fmt.Errorf("lab %s: %w", in.Name, err)
+		}
+	}
 	// A port that is taken already fails here, before the expensive steps.
 	// finish picks the ports the lab keeps.
 	if _, _, err := l.pickPorts(in.Validators, in.Profile.Profile.ExtraPorts, in.PortOffset); err != nil {
@@ -139,8 +150,8 @@ func (l Labs) Create(ctx context.Context, in CreateInput) (Config, string, error
 		in.Reporter.Emit("lab.image", "Node image ready", progress.Completed)
 	}
 	var exported *exportedState
-	if in.Fork != nil {
-		if exported, err = loadExport(ctx, bin, *in.Fork, in.Validators, in.Reporter, in.Warn); err != nil {
+	if in.Fork != nil && !inPlace {
+		if exported, err = loadExport(ctx, bin, *in.Fork, in.Validators, in.Profile.Profile.InPlace != nil, in.Reporter, in.Warn); err != nil {
 			return Config{}, "", fmt.Errorf("lab %s: %w", in.Name, err)
 		}
 	}
@@ -264,8 +275,7 @@ type builder struct {
 	p       profile.Profile
 	dir     string
 	partial string
-	// ports are each node's ports, moved up by offset; finish needs them,
-	// build does not.
+	// ports are each node's ports, moved up by offset; finish needs them.
 	ports  [][]Port
 	offset int
 	// exported is the parsed chain state in fork mode.
@@ -311,11 +321,17 @@ func memoryWarning(size, avail uint64, validators int) string {
 }
 
 // warnMemory reports memoryWarning as a progress event, and on warn when
-// it is set.
-func warnMemory(size, avail uint64, validators int, report progress.Reporter, warn io.Writer) {
+// it is set. inPlace says that the profile declares the other fork method,
+// which the warning then names.
+func warnMemory(size, avail uint64, validators int, inPlace bool, report progress.Reporter, warn io.Writer) {
 	msg := memoryWarning(size, avail, validators)
 	if msg == "" {
 		return
+	}
+	// forklab never changes the method itself: the two differ in what they
+	// guarantee.
+	if inPlace {
+		msg += ". This profile can also fork in place, without the export and the replay: --fork-method " + ForkInPlace + " (docs/fork-mode.md#fork-in-place)"
 	}
 	if report != nil {
 		report(progress.Event{Phase: "snapshot.memory", Message: "Warning: this fork may not fit in memory", Detail: msg, State: progress.Completed})
@@ -326,14 +342,14 @@ func warnMemory(size, avail uint64, validators int, report progress.Reporter, wa
 }
 
 // loadExport runs the fork export and parses its result.
-func loadExport(ctx context.Context, bin string, in ForkInput, validators int, report progress.Reporter, warn io.Writer) (*exportedState, error) {
+func loadExport(ctx context.Context, bin string, in ForkInput, validators int, inPlace bool, report progress.Reporter, warn io.Writer) (*exportedState, error) {
 	archive, path, err := in.Export(ctx, bin)
 	if err != nil {
 		return nil, err
 	}
 	if info, err := os.Stat(path); err == nil {
 		if avail, known := memory.Available(); known {
-			warnMemory(uint64(info.Size()), avail, validators, report, warn)
+			warnMemory(uint64(info.Size()), avail, validators, inPlace, report, warn)
 		}
 	}
 	report.Emit("snapshot.load", "Loading exported chain state", progress.Started)
@@ -360,7 +376,7 @@ func (b *builder) home(i int) string { return filepath.Join(b.partial, nodeName(
 func (b *builder) keys() string      { return KeysDir(b.partial) }
 
 // build makes the nodes, keys, and genesis; nothing in them depends on the
-// lab's ports.
+// lab's ports. An in-place fork restores the snapshot during finish.
 func (b *builder) build() (Config, error) {
 	c := Config{
 		Name:       b.in.Name,
@@ -379,6 +395,11 @@ func (b *builder) build() (Config, error) {
 		c.Mode = ModeFork
 		c.Fork = &b.exported.info
 	}
+	inPlace := b.in.Fork != nil && b.in.Fork.InPlace != nil
+	if inPlace {
+		c.Mode = ModeFork
+		c.Fork = &Fork{Source: b.in.Fork.Source, Method: ForkInPlace}
+	}
 	b.in.Reporter.Emit("lab.nodes", "Initializing validators", progress.Started)
 	for i := range b.in.Validators {
 		if _, err := b.cli.run("init "+nodeName(i), "init", nodeName(i), "--chain-id", c.ChainID, "--home", b.home(i)); err != nil {
@@ -392,6 +413,9 @@ func (b *builder) build() (Config, error) {
 		if c.Mode == ModeFresh {
 			n.Validator = fmt.Sprintf("val%d", i)
 		}
+		if inPlace {
+			n.Validator = operatorKey(i)
+		}
 		c.Nodes = append(c.Nodes, n)
 		if b.in.Reporter != nil {
 			total := int64(b.in.Validators)
@@ -401,7 +425,7 @@ func (b *builder) build() (Config, error) {
 
 	b.in.Reporter.Emit("lab.nodes", "Validators initialized", progress.Completed)
 	b.in.Reporter.Emit("lab.keys", "Creating lab accounts", progress.Started)
-	mnemonics, err := b.addKeys(c.Mode)
+	mnemonics, err := b.addKeys(c.Mode, inPlace)
 	if err != nil {
 		return Config{}, err
 	}
@@ -410,6 +434,10 @@ func (b *builder) build() (Config, error) {
 	}
 
 	b.in.Reporter.Emit("lab.keys", "Lab accounts created", progress.Completed)
+	b.noColor = b.cli.helpHas([]string{"start"}, "--log_no_color")
+	if inPlace {
+		return c, nil
+	}
 	b.in.Reporter.Emit("lab.genesis", "Preparing and validating genesis", progress.Started)
 	var g *genesis.Genesis
 	patches := genesis.JQPatcher(b.p.FreshPatches)
@@ -437,12 +465,11 @@ func (b *builder) build() (Config, error) {
 		return Config{}, err
 	}
 	b.in.Reporter.Emit("lab.genesis", "Genesis validated", progress.Completed)
-	b.noColor = b.cli.helpHas([]string{"start"}, "--log_no_color")
 	return c, nil
 }
 
-// finish writes the ports into the node configs and saves the lab, both
-// quick, since Create holds the home's ports lock meanwhile.
+// finish configures and saves the lab while Create holds the ports lock.
+// An in-place fork also starts a node using those ports before publishing.
 func (b *builder) finish(c *Config) error {
 	c.PortOffset = b.offset
 	b.in.Reporter.Emit("lab.config", "Configuring validators", progress.Started)
@@ -450,11 +477,21 @@ func (b *builder) finish(c *Config) error {
 		return err
 	}
 	b.in.Reporter.Emit("lab.config", "Validators configured", progress.Completed)
+	if c.InPlace() {
+		if err := b.forkInPlace(c); err != nil {
+			return err
+		}
+	}
+	return b.save(*c)
+}
+
+// save writes the supervisor's node specs and lab.yaml.
+func (b *builder) save(c Config) error {
 	b.in.Reporter.Emit("lab.save", "Saving lab configuration", progress.Started)
 	if err := supervisor.SaveNodes(b.partial, b.nodeSpecs(c.Nodes)); err != nil {
 		return err
 	}
-	if err := Save(b.partial, *c); err != nil {
+	if err := Save(b.partial, c); err != nil {
 		return err
 	}
 	b.in.Reporter.Emit("lab.save", "Lab configuration saved", progress.Completed)
@@ -463,8 +500,8 @@ func (b *builder) finish(c *Config) error {
 
 // addKeys creates every lab key in the shared test keyring and saves the
 // mnemonics next to it. Fresh validators get an operator key each; fork
-// validators keep their mainnet operators.
-func (b *builder) addKeys(mode Mode) ([]Mnemonic, error) {
+// validators keep their mainnet operators, unless the fork is in place.
+func (b *builder) addKeys(mode Mode, inPlace bool) ([]Mnemonic, error) {
 	if err := os.Mkdir(b.keys(), 0o700); err != nil {
 		return nil, err
 	}
@@ -479,6 +516,11 @@ func (b *builder) addKeys(mode Mode) ([]Mnemonic, error) {
 		}
 	}
 	names = append(names, "gov")
+	// In a fork in place the gov key operates node0's validator, and every
+	// further validator is added with an operator key of its own.
+	for i := 1; inPlace && i < b.in.Validators; i++ {
+		names = append(names, operatorKey(i))
+	}
 	for i := range b.in.TestAccounts {
 		names = append(names, fmt.Sprintf("test%d", i))
 	}

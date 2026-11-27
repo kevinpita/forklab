@@ -134,6 +134,65 @@ func TestLabListAndShowPrintTheRecordedPorts(t *testing.T) {
 	}
 }
 
+// The fork method is chosen by the user and never by forklab: the two give
+// different guarantees. A method the profile or the lab's shape cannot
+// serve is a usage error, before anything is fetched.
+func TestLabCreateChecksTheForkMethodBeforeItReachesForASnapshot(t *testing.T) {
+	t.Setenv("FORKLAB_HOME", t.TempDir())
+	t.Setenv("FORKLAB_CONFIG_DIR", t.TempDir())
+	snapshot := "http://127.0.0.1:1/snapshot.tar.lz4"
+	for _, tt := range []struct {
+		name  string
+		flags []string
+		want  string
+	}{
+		{"an unknown method", []string{"--profile", "xrplevm", "--version", "11.2.0", "--fork", snapshot, "--fork-method", "magic"}, "--fork-method must be export or in-place"},
+		{"in place without a snapshot", []string{"--profile", "xrplevm", "--version", "11.2.0", "--fork-method", "in-place"}, "--fork-method in-place needs --fork"},
+		{"a profile that does not declare it", []string{"--profile", "simd", "--version", "0.53.8", "--fork", snapshot, "--fork-method", "in-place"}, "profile simd does not declare in_place"},
+		{"the docker runtime", []string{"--profile", "xrplevm", "--version", "11.2.0", "--fork", snapshot, "--fork-method", "in-place", "--runtime", "docker"}, "docker runtime is not supported"},
+		{"the export method's work directory", []string{"--profile", "xrplevm", "--version", "11.2.0", "--fork", snapshot, "--fork-method", "in-place", "--keep-snapshot-work"}, "--keep-snapshot-work belongs to the export method"},
+	} {
+		args := append([]string{"lab", "create", "demo"}, tt.flags...)
+		if code, _, stderr := run(args...); code != 2 || !strings.Contains(stderr, tt.want) {
+			t.Errorf("%s: exit %d, want the usage error 2 with %q: %s", tt.name, code, tt.want, stderr)
+		}
+	}
+	// Without add_validator in the profile, a second validator is refused.
+	if code, _, stderr := run("profile", "edit", "xrplevm", "--in-place-add-validator", ""); code != 0 {
+		t.Fatalf("profile edit: exit %d: %s", code, stderr)
+	}
+	args := []string{"lab", "create", "demo", "--profile", "xrplevm", "--version", "11.2.0", "--fork", snapshot, "--fork-method", "in-place", "--validators", "2"}
+	if code, _, stderr := run(args...); code != 2 || !strings.Contains(stderr, "can only have 1 validator, not 2") {
+		t.Errorf("two validators without add_validator: exit %d: %s", code, stderr)
+	}
+}
+
+// A lab forked in place cannot replay a genesis: reset says so and leaves
+// the lab as it is, and show names the method.
+func TestLabForkedInPlaceRefusesResetAndShowsItsMethod(t *testing.T) {
+	dir := newShellLab(t)
+	c, err := lab.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Mode, c.Fork = lab.ModeFork, &lab.Fork{Source: "s.tar.lz4", Archive: "/s.tar.lz4", Height: 900, Method: lab.ForkInPlace}
+	if err := lab.Save(dir, c); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := run("lab", "reset", "demo", "--force")
+	if code != 1 || !strings.Contains(stderr, "forked in place and has no genesis to replay") {
+		t.Fatalf("lab reset: exit %d: %s", code, stderr)
+	}
+	code, stdout, stderr := run("lab", "show", "demo")
+	if code != 0 || !strings.Contains(stdout, "forked in place at height 900: node0 holds nearly all the voting power") {
+		t.Fatalf("lab show: exit %d: %s%s", code, stdout, stderr)
+	}
+	code, stdout, _ = run("lab", "show", "demo", "--json")
+	if code != 0 || !strings.Contains(stdout, `"method":"in-place"`) {
+		t.Fatalf("lab show --json lacks the method: %s", stdout)
+	}
+}
+
 // A docker lab whose engine does not answer may still have its validators
 // running: it must not be listed as stopped, and it must not be deleted.
 func TestDockerLabIsNotTakenForStoppedWhenTheEngineDoesNotAnswer(t *testing.T) {

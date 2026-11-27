@@ -51,7 +51,7 @@ chain binaries or homes:
 |----------|----------|
 | `FORKLAB_SIMD` | A `simd` v0.53.8 binary (cli and genesis tests) |
 | `FORKLAB_EXRPD` | An `exrpd` v11.1.1 binary (cli and genesis tests) |
-| `FORKLAB_EXRPD_OLD`, `FORKLAB_EXRPD_NEW` | `exrpd` v11.1.1 and v11.2.0 binaries for the upgrade and checkpoint tests |
+| `FORKLAB_EXRPD_OLD`, `FORKLAB_EXRPD_NEW` | `exrpd` v11.1.1 and v11.2.0 binaries for the upgrade, checkpoint, and in-place fork tests. The in-place fork test builds its own source chain. |
 | `FORKLAB_COSMOVISOR` | The `cosmovisor` forklab pins (see below), with the two above, for the cosmovisor upgrade tests |
 | `FORKLAB_E2E_DOCKER` | Set to `1`, with `FORKLAB_EXRPD_OLD` and `FORKLAB_EXRPD_NEW`, to run the docker runtime tests against the engine the `docker` CLI reaches; `FORKLAB_COSMOVISOR` adds the cosmovisor case |
 | `FORKLAB_SIMD_MAINNET`, `FORKLAB_EXRPD_MAINNET` | A stopped node home (`data/` and `config/genesis.json`) that the fork tests pack into a snapshot |

@@ -32,6 +32,14 @@ type Document struct {
 	PatchesFile  string                    `yaml:"patches_file,omitempty" json:"patches_file,omitempty"`
 	FreshPatches []string                  `yaml:"fresh_patches,omitempty" json:"fresh_patches,omitempty"`
 	ForkPatches  []string                  `yaml:"fork_patches,omitempty" json:"fork_patches,omitempty"`
+	InPlace      *InPlaceDocument          `yaml:"in_place,omitempty" json:"in_place,omitempty"`
+}
+
+// InPlaceDocument declares how the chain's binary forks a snapshot in
+// place, without a genesis export.
+type InPlaceDocument struct {
+	Start        []string `yaml:"start" json:"start"`
+	AddValidator string   `yaml:"add_validator,omitempty" json:"add_validator,omitempty"`
 }
 
 type GovDocument struct {
@@ -75,7 +83,32 @@ type Profile struct {
 	// inline filters, applied last to fresh and forked genesis respectively.
 	FreshPatches []string
 	ForkPatches  []string
+	// InPlace is nil when the chain's binary cannot fork a snapshot in place.
+	InPlace *InPlace
 }
+
+// InPlace is how a chain's binary forks a snapshot in place: a command that
+// rewrites the state of a node home that holds the snapshot, so that one
+// local validator controls the chain, and then runs the node.
+type InPlace struct {
+	// Start is that command, without --home. Besides the profile
+	// variables it may use the InPlaceStartVars.
+	Start []Template
+	// AddValidator is one governance message, as JSON, that makes one more
+	// node a validator. It may use the InPlaceValidatorVars. Empty means
+	// the lab can only have one validator.
+	AddValidator Template
+}
+
+// InPlaceStartVars are the variables of InPlace.Start: the validator
+// operator address of the lab's gov key, the base64 consensus key pair of
+// node0, and the comma-separated addresses of the accounts to fund.
+var InPlaceStartVars = []string{"operator", "validator_pubkey", "validator_privkey", "accounts"}
+
+// InPlaceValidatorVars are the variables of InPlace.AddValidator: the gov
+// module address, the account address of the new validator's operator key,
+// the node's name, and its consensus public key as a JSON object.
+var InPlaceValidatorVars = []string{"authority", "operator_address", "moniker", "consensus_pubkey"}
 
 type Gov struct {
 	VotingPeriod time.Duration
