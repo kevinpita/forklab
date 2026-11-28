@@ -581,6 +581,30 @@ func profileCreateSpec(m *Model) *formSpec {
 	}
 }
 
+func profileImportSpec(*Model) *formSpec {
+	return &formSpec{
+		title: "Import profile", show: true,
+		fields: []fieldSpec{
+			{key: "chain", label: "Chain", kind: fieldText, hint: "chain-registry directory, such as osmosis or testnets/osmosistestnet"},
+			{key: "name", label: "Name", kind: fieldText, optional: true, placeholder: "the chain's directory name", check: checkName},
+			{key: "registry", label: "Registry", kind: fieldText, optional: true, placeholder: "cosmos/chain-registry on GitHub", hint: "base URL or local checkout directory"},
+			{key: "force", label: "Overwrite", kind: fieldToggle, hint: "replace a user profile or shadow a built-in one"},
+		},
+		build: func(v values) Command {
+			c := Command{"profile", "import", v["chain"]}
+			for _, key := range []string{"name", "registry"} {
+				if v[key] != "" {
+					c = append(c, "--"+key, v[key])
+				}
+			}
+			if v["force"] != "" {
+				c = append(c, "--force")
+			}
+			return c
+		},
+	}
+}
+
 // profileEditSpec starts from the shown profile; only the fields that
 // change become flags.
 func profileEditSpec(m *Model) *formSpec {

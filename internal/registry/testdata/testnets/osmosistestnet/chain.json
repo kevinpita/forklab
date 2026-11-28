@@ -1,0 +1,53 @@
+{
+  "$schema": "../../chain.schema.json",
+  "chain_name": "osmosistestnet",
+  "chain_type": "cosmos",
+  "chain_id": "osmo-test-5",
+  "network_type": "testnet",
+  "status": "live",
+  "pretty_name": "Osmosis Testnet",
+  "daemon_name": "osmosisd",
+  "node_home": "$HOME/.osmosisd",
+  "bech32_prefix": "osmo",
+  "key_algos": [
+    "secp256k1"
+  ],
+  "slip44": 118,
+  "fees": {
+    "fee_tokens": [
+      {
+        "denom": "uosmo",
+        "fixed_min_gas_price": 0,
+        "low_gas_price": 0.0025,
+        "average_gas_price": 0.025,
+        "high_gas_price": 0.04
+      }
+    ]
+  },
+  "staking": {
+    "staking_tokens": [
+      {
+        "denom": "uosmo"
+      }
+    ]
+  },
+  "codebase": {
+    "git_repo": "https://github.com/osmosis-labs/osmosis",
+    "recommended_version": "29.0.0",
+    "compatible_versions": [
+      "29.0.0-rc1",
+      "29.0.0"
+    ],
+    "tag": "v29.0.0",
+    "binaries": {
+      "linux/amd64": "https://github.com/osmosis-labs/osmosis/releases/download/v29.0.0/osmosisd-29.0.0-linux-amd64?checksum=6999331507e5119228456a64f733eb1d945f5392ffcfd4673bdad25886b19a7e",
+      "linux/arm64": "https://github.com/osmosis-labs/osmosis/releases/download/v29.0.0/osmosisd-29.0.0-linux-arm64?checksum=079d836d1bf009aab09149eb79d3c187980c5116b8319e09c66a8cae7fa0704c"
+    },
+    "sdk": {
+      "type": "cosmos",
+      "version": "0.50.11",
+      "repo": "https://github.com/osmosis-labs/cosmos-sdk",
+      "tag": "v0.50.11-v28-osmo-1"
+    }
+  }
+}

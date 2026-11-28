@@ -1,16 +1,21 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path"
+	"runtime"
 	"strconv"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/kevinpita/forklab/internal/cli/output"
 	"github.com/kevinpita/forklab/internal/profile"
+	"github.com/kevinpita/forklab/internal/registry"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -25,6 +30,7 @@ func newProfileCmd(a *app) *cobra.Command {
 		newProfileShowCmd(a),
 		newProfileValidateCmd(a),
 		newProfileCreateCmd(a),
+		newProfileImportCmd(a),
 		newProfileEditCmd(a),
 		newProfileDeleteCmd(a),
 	)
@@ -182,8 +188,11 @@ func newProfileCreateCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if s.HasUser(name) {
+			exists := func() error {
 				return fmt.Errorf("profile %s already exists; use profile edit", name)
+			}
+			if s.HasUser(name) {
+				return exists()
 			}
 			d := profile.Document{}
 			if from != "" {
@@ -197,7 +206,10 @@ func newProfileCreateCmd(a *app) *cobra.Command {
 			if err := f.apply(cmd.Flags(), &d); err != nil {
 				return err
 			}
-			e, err := s.Save(d)
+			e, err := s.Create(d)
+			if errors.Is(err, fs.ErrExist) {
+				return exists()
+			}
 			if err != nil {
 				return withFlagHints(err)
 			}
@@ -207,6 +219,103 @@ func newProfileCreateCmd(a *app) *cobra.Command {
 	cmd.Flags().StringVar(&from, "from", "", "clone this profile (user or built-in) as the starting point")
 	f.register(cmd.Flags())
 	registerCompletion(cmd, "from", completeProfiles)
+	return cmd
+}
+
+// importView is the saved profile and where each of its fields came from.
+type importView struct {
+	profileView
+	registry.Report
+}
+
+func (v importView) WriteHuman(w io.Writer) error {
+	_, _ = fmt.Fprintf(w, "imported profile %s at %s from %s\n\n", v.Name, v.Path, v.Registry)
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(tw, "FIELD\tSOURCE\tVALUE\tNOTE")
+	for _, f := range v.Fields {
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.Path, f.Source, f.Value, f.Note)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	header := "\nupgrade names that differ from the registry; pass the registry name to upgrade schedule --name:\n"
+	for _, u := range v.UpgradeNames {
+		if !u.Match {
+			_, _ = fmt.Fprintf(w, "%s  %s: registry %s, profile %s\n", header, u.Version, u.Registry, u.Profile)
+			header = ""
+		}
+	}
+	if len(v.SkippedVersions) > 0 {
+		_, _ = fmt.Fprintf(w, "\nregistry versions without a %s/%s release binary, not imported: %s\n", runtime.GOOS, runtime.GOARCH, strings.Join(v.SkippedVersions, ", "))
+	}
+	_, err := fmt.Fprintln(w, "\ncheck before a lab runs:")
+	for _, t := range v.Todo {
+		_, err = fmt.Fprintf(w, "  %s: %s\n", t.Path, t.Message)
+	}
+	return err
+}
+
+func newProfileImportCmd(a *app) *cobra.Command {
+	var name, source string
+	var force bool
+	var f docFlags
+	cmd := &cobra.Command{
+		Use:   "import <chain>",
+		Short: "Create a user profile from a cosmos/chain-registry entry",
+		Long: "Create a user profile from the chain.json and versions.json of a cosmos/chain-registry chain.\n" +
+			"<chain> is a registry directory, such as osmosis or testnets/osmosistestnet; a bare name that is\n" +
+			"not a mainnet is looked up under testnets. The result lists the source of every field and what\n" +
+			"the registry cannot tell. The field flags of profile create override the registry or fill what it lacks.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := cmp.Or(name, path.Base(args[0]))
+			s, err := profile.DefaultStore()
+			if err != nil {
+				return err
+			}
+			exists := func() error {
+				return fmt.Errorf("profile %s already exists; use --force to overwrite it or --name to save under another name", name)
+			}
+			switch {
+			case force:
+			case s.HasUser(name):
+				return exists()
+			case profile.IsBuiltin(name):
+				return fmt.Errorf("profile %s is built in; use --name to save under another name or --force to shadow it", name)
+			}
+			e, err := registry.Fetch(cmd.Context(), source, args[0])
+			if err != nil {
+				return err
+			}
+			m, err := registry.Import(e, name, runtime.GOOS, runtime.GOARCH)
+			if err != nil {
+				return err
+			}
+			d := m.Doc
+			if err := f.apply(cmd.Flags(), &d); err != nil {
+				return err
+			}
+			save := s.Create
+			if force {
+				save = s.Save
+			}
+			saved, err := save(d)
+			if !force && errors.Is(err, fs.ErrExist) {
+				return exists()
+			}
+			if errors.As(err, new(profile.Errors)) {
+				return fmt.Errorf("%s does not map to a valid profile; %w", e.Location, withFlagHints(err))
+			}
+			if err != nil {
+				return err
+			}
+			return a.print(cmd, importView{newProfileView(saved, "imported"), m.Report(d)})
+		},
+	}
+	cmd.Flags().StringVar(&name, "name", "", "profile name (default: the chain's registry directory name)")
+	cmd.Flags().StringVar(&source, "registry", registry.DefaultSource, "registry base URL or local checkout directory")
+	cmd.Flags().BoolVar(&force, "force", false, "replace an existing user profile, or shadow a built-in one")
+	f.register(cmd.Flags())
 	return cmd
 }
 

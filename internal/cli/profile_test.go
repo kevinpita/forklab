@@ -2,9 +2,14 @@ package cli
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kevinpita/forklab/internal/profile"
@@ -227,5 +232,207 @@ func TestProfileValidateInvalidFile(t *testing.T) {
 	env := runJSON(t, 1, "profile", "validate", file)
 	if !strings.Contains(env.Error.Message, "line 2: field block_tme not found") {
 		t.Errorf("error = %+v", env.Error)
+	}
+}
+
+// importEnvelope is profile import's data: the profile view and the report.
+type importEnvelope struct {
+	Data struct {
+		Name     string           `json:"name"`
+		Origin   string           `json:"origin"`
+		Path     string           `json:"path"`
+		Profile  profile.Document `json:"profile"`
+		Registry string           `json:"registry"`
+		Fields   []struct {
+			Path, Value, Source, Note string
+		} `json:"fields"`
+		Todo []struct {
+			Path, Message string
+		} `json:"todo"`
+		UpgradeNames []struct {
+			Version, Registry, Profile string
+			Match                      bool
+		} `json:"upgrade_names"`
+		SkippedVersions []string `json:"skipped_versions"`
+	} `json:"data"`
+}
+
+const registryFixtures = "../registry/testdata"
+
+func importJSON(t *testing.T, args ...string) importEnvelope {
+	t.Helper()
+	code, stdout, stderr := run(append([]string{"profile", "import"}, append(args, "--json")...)...)
+	var env importEnvelope
+	if err := json.Unmarshal([]byte(stdout), &env); code != 0 || err != nil {
+		t.Fatalf("import %v: code %d, %v\nstdout: %s\nstderr: %s", args, code, err, stdout, stderr)
+	}
+	return env
+}
+
+func TestProfileImportFromHTTPRegistry(t *testing.T) {
+	dir := configDir(t)
+	srv := httptest.NewServer(http.FileServer(http.Dir(registryFixtures)))
+	defer srv.Close()
+
+	got := importJSON(t, "osmosistestnet", "--registry", srv.URL).Data
+	file := filepath.Join(dir, "profiles", "osmosistestnet.yaml")
+	if got.Name != "osmosistestnet" || got.Origin != "user" || got.Path != file || got.Registry != srv.URL+"/testnets/osmosistestnet/chain.json" {
+		t.Errorf("import = %s %s %s from %s", got.Name, got.Origin, got.Path, got.Registry)
+	}
+	if p := got.Profile; p.BinaryName != "osmosisd" || p.ChainID != "osmo-test-5" || p.GasPrices != "0.025uosmo" || len(p.Binaries) != 1 {
+		t.Errorf("profile = %+v", p)
+	}
+	sources := map[string]string{}
+	for _, f := range got.Fields {
+		sources[f.Path] = f.Source
+	}
+	for path, want := range map[string]string{"chain_id": "registry", "block_time": "default", "upgrade_name": "default", "binaries[29.0.0]": "registry"} {
+		if sources[path] != want {
+			t.Errorf("source of %s = %q, want %s", path, sources[path], want)
+		}
+	}
+	if len(got.Todo) != 4 || got.Todo[0].Path != "fresh_patches" || got.Todo[1].Path != "snapshots" {
+		t.Errorf("todo = %+v", got.Todo)
+	}
+	if len(got.UpgradeNames) != 1 || got.UpgradeNames[0].Match || got.UpgradeNames[0].Registry != "v29" || got.UpgradeNames[0].Profile != "v29.0.0" {
+		t.Errorf("upgrade names = %+v", got.UpgradeNames)
+	}
+	if strings.Join(got.SkippedVersions, " ") != "14.0.0-rc1 15.0.0" {
+		t.Errorf("skipped versions = %v", got.SkippedVersions)
+	}
+
+	// The saved file is what profile validate and profile show read.
+	runJSON(t, 0, "profile", "validate", "osmosistestnet")
+	runJSON(t, 0, "profile", "validate", file)
+	if shown := runJSON(t, 0, "profile", "show", "osmosistestnet").Data.Profile; shown.Binaries["29.0.0"].URL != got.Profile.Binaries["29.0.0"].URL {
+		t.Errorf("shown binaries = %+v", shown.Binaries)
+	}
+}
+
+func TestProfileImportOverwriteNeedsForce(t *testing.T) {
+	configDir(t)
+	importJSON(t, "kava", "--registry", registryFixtures)
+
+	exists := runJSON(t, 1, "profile", "import", "kava", "--registry", registryFixtures)
+	if !strings.Contains(exists.Error.Message, "profile kava already exists; use --force") {
+		t.Errorf("error = %+v", exists.Error)
+	}
+	forced := importJSON(t, "kava", "--registry", registryFixtures, "--force", "--chain-id", "kava-local-1")
+	if got := runJSON(t, 0, "profile", "show", "kava").Data.Profile.ChainID; got != "kava-local-1" || forced.Data.Profile.ChainID != got {
+		t.Errorf("chain_id after --force = %q", got)
+	}
+
+	// A registry chain named as a built-in profile does not shadow it silently.
+	builtin := runJSON(t, 1, "profile", "import", "xrplevm", "--registry", registryFixtures, "--bond-denom", "apoa")
+	if !strings.Contains(builtin.Error.Message, "profile xrplevm is built in; use --name") {
+		t.Errorf("error = %+v", builtin.Error)
+	}
+	named := importJSON(t, "xrplevm", "--registry", registryFixtures, "--bond-denom", "apoa", "--name", "xrpl-registry")
+	if named.Data.Name != "xrpl-registry" || named.Data.Profile.KeyAlgo != "eth_secp256k1" {
+		t.Errorf("named import = %s %+v", named.Data.Name, named.Data.Profile)
+	}
+	if got := runJSON(t, 0, "profile", "show", "xrplevm").Data.Origin; got != "builtin" {
+		t.Errorf("xrplevm origin = %q, want the built-in untouched", got)
+	}
+	shadow := importJSON(t, "xrplevm", "--registry", registryFixtures, "--bond-denom", "apoa", "--force")
+	if shadow.Data.Origin != "user" {
+		t.Errorf("forced shadow origin = %q", shadow.Data.Origin)
+	}
+}
+
+func TestProfileImportRaceKeepsWinner(t *testing.T) {
+	configDir(t)
+	reached, release := make(chan struct{}), make(chan struct{})
+	var requests atomic.Int32
+	files := http.FileServer(http.Dir(registryFixtures))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			close(reached)
+			<-release
+		}
+		files.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	unblock := sync.OnceFunc(func() { close(release) })
+
+	// The overtaken import runs on its own root, executed directly, so the
+	// two imports share no CLI state beyond the profile store.
+	root := newRootCmd(&app{})
+	root.SetArgs([]string{"profile", "import", "kava", "--registry", srv.URL, "--chain-id", "kava-slow-1"})
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	slow, done := make(chan error, 1), make(chan struct{})
+	go func() {
+		defer close(done)
+		slow <- root.Execute()
+	}()
+	defer func() { unblock(); <-done }()
+	select {
+	case <-reached:
+	case err := <-slow:
+		t.Fatalf("first import finished before its registry request: %v", err)
+	}
+	importJSON(t, "kava", "--registry", srv.URL, "--chain-id", "kava-fast-1")
+	unblock()
+	if err := <-slow; err == nil || !strings.Contains(err.Error(), "profile kava already exists; use --force") {
+		t.Errorf("overtaken import error = %v, want the collision", err)
+	}
+	if got := runJSON(t, 0, "profile", "show", "kava").Data.Profile.ChainID; got != "kava-fast-1" {
+		t.Errorf("chain_id = %q, want the winning import's kava-fast-1", got)
+	}
+}
+
+func TestProfileImportFlagsFillWhatTheRegistryLacks(t *testing.T) {
+	dir := configDir(t)
+	missing := runJSON(t, 2, "profile", "import", "noble", "--registry", registryFixtures)
+	if missing.Error.Code != "usage" || !strings.Contains(missing.Error.Message, "noble/chain.json does not map to a valid profile") ||
+		!strings.Contains(missing.Error.Message, "bond_denom: required (set with --bond-denom)") {
+		t.Errorf("error = %+v", missing.Error)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "profiles", "noble.yaml")); err == nil {
+		t.Error("an invalid import was saved")
+	}
+
+	got := importJSON(t, "noble", "--registry", registryFixtures, "--bond-denom", "ustake", "--binary", "6.0.0=path:/opt/nobled").Data
+	sources := map[string]string{}
+	for _, f := range got.Fields {
+		sources[f.Path] = f.Source
+	}
+	if sources["bond_denom"] != "flag" || sources["binaries[6.0.0]"] != "flag" || sources["fee_denom"] != "registry" {
+		t.Errorf("sources = %v", sources)
+	}
+	for _, todo := range got.Todo {
+		if todo.Path == "binaries[6.0.0]" {
+			t.Errorf("the guessed build is still a todo after --binary replaced it: %+v", todo)
+		}
+	}
+}
+
+func TestProfileImportErrorsAndText(t *testing.T) {
+	configDir(t)
+	unknown := runJSON(t, 1, "profile", "import", "nochain", "--registry", registryFixtures)
+	if !strings.Contains(unknown.Error.Message, "chain nochain is not in the registry") {
+		t.Errorf("error = %+v", unknown.Error)
+	}
+	runJSON(t, 2, "profile", "import")
+
+	code, stdout, stderr := run("profile", "import", "noble", "--registry", registryFixtures, "--bond-denom", "ustake")
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %s", code, stderr)
+	}
+	for _, want := range []string{
+		"imported profile noble at ",
+		"from " + filepath.Join(registryFixtures, "noble", "chain.json"),
+		"bond_denom", "flag", "guess",
+		"upgrade names that differ from the registry",
+		"6.0.0: registry xenon, profile v6.0.0",
+		"release binary, not imported: 4.1.3, 5.0.0",
+		"check before a lab runs:",
+		`binaries[6.0.0]: build "make build" and out "build/nobled" are guesses`,
+		"fresh_patches: not in the registry",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("text output lacks %q:\n%s", want, stdout)
+		}
 	}
 }

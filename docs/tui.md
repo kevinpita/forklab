@@ -60,12 +60,12 @@ Press `?` for the keys of the focused panel.
 | Upgrades | `u` schedule, `X` cancel |
 | Accounts | `s` send |
 | Labs | `n` new, `u` up, `d` down, `R` reset, `D` delete, `m` keys and mnemonics |
-| Profiles | `n` new, `e` edit, `v` validate, `D` delete |
+| Profiles | `n` new, `i` import from the chain registry, `e` edit, `v` validate, `D` delete |
 | Binaries | `f` fetch, `b` build |
 
 ## Forms
 
-Forms cover a new lab, a new or edited profile, an upgrade schedule, a send, a
+Forms cover a new lab, a new, imported, or edited profile, an upgrade schedule, a send, a
 proposal, a vote, a restart on a version, and a binary fetch or build. Every
 form shows the exact command it will run and updates it as you type. `Tab`
 and `Shift+Tab` move between fields. Arrow keys change a choice; left and right

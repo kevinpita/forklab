@@ -91,6 +91,7 @@ const (
 	actProposalDraft
 	actProposalSubmitFile
 	actProfileNew
+	actProfileImport
 	actProfileEdit
 	actProfileDelete
 	actProfileValidate
@@ -306,6 +307,7 @@ var catalog = []binding{
 	bind(actSend, scopeAccounts, "Send tokens", "s").foot(10, "send").onlyIf(chainUp).opens(sendSpec),
 
 	bind(actProfileNew, scopeProfiles, "New profile", "n").foot(10, "new").opens(profileCreateSpec),
+	bind(actProfileImport, scopeProfiles, "Import profile from the chain registry", "i").foot(14, "import").opens(profileImportSpec),
 	bind(actProfileEdit, scopeProfiles, "Edit profile", "e").foot(11, "edit").onlyIf(profileShown).opens(profileEditSpec),
 	bind(actProfileValidate, scopeProfiles, "Validate profile", "v").foot(12, "validate").onlyIf(hasProfile).
 		runs(profileCmd("validate"), "", false).shows(),

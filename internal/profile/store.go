@@ -166,6 +166,19 @@ func (s Store) List() ([]Listing, error) {
 
 // Save validates d and writes it as a user profile, replacing any existing one.
 func (s Store) Save(d Document) (Entry, error) {
+	return s.write(d, os.Rename)
+}
+
+// Create validates d and writes it as a new user profile. If a user profile
+// with the name already exists, nothing is written and the error matches
+// fs.ErrExist.
+func (s Store) Create(d Document) (Entry, error) {
+	return s.write(d, os.Link)
+}
+
+// write writes d to a temporary file in s.Dir and publishes it at the
+// profile's path with publish.
+func (s Store) write(d Document, publish func(oldpath, newpath string) error) (Entry, error) {
 	p, err := profileAt(d, s.Dir)
 	if err != nil {
 		return Entry{}, err
@@ -190,7 +203,7 @@ func (s Store) Save(d Document) (Entry, error) {
 	if err := tmp.Close(); err != nil {
 		return Entry{}, err
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := publish(tmp.Name(), path); err != nil {
 		return Entry{}, err
 	}
 	return Entry{Origin: OriginUser, Path: path, Doc: d, Profile: p}, nil

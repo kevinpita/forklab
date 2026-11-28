@@ -3,6 +3,7 @@ package snapshot
 import (
 	"context"
 	"net/http"
+	"slices"
 )
 
 // Provider discovers an archive URL from a provider-specific source.
@@ -32,5 +33,14 @@ func (r Resolver) Resolve(ctx context.Context, source string) (string, error) {
 // Resolve uses the built-in providers. Resolve once before checking or
 // downloading so both steps use the same dated archive and cache key.
 func Resolve(ctx context.Context, client *http.Client, source string) (string, error) {
-	return (Resolver{Providers: []Provider{PolkachuProvider{Client: client}}}).Resolve(ctx, source)
+	return builtin(client).Resolve(ctx, source)
+}
+
+// Discovers reports whether a built-in provider finds the archive of source.
+func Discovers(source string) bool {
+	return slices.ContainsFunc(builtin(nil).Providers, func(p Provider) bool { return p.Supports(source) })
+}
+
+func builtin(client *http.Client) Resolver {
+	return Resolver{Providers: []Provider{PolkachuProvider{Client: client}}}
 }

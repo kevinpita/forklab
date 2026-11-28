@@ -1,0 +1,39 @@
+{
+  "$schema": "../../versions.schema.json",
+  "chain_name": "osmosistestnet",
+  "versions": [
+    {
+      "name": "v14",
+      "recommended_version": "v14.0.0-rc1",
+      "compatible_versions": [
+        "v14.0.0-rc1"
+      ],
+      "next_version_name": "v15"
+    },
+    {
+      "name": "v15",
+      "recommended_version": "v15.0.0",
+      "compatible_versions": [
+        "v15.0.0-rc3",
+        "v15.0.0"
+      ],
+      "previous_version_name": "v14"
+    },
+    {
+      "name": "v29",
+      "tag": "v29.0.0",
+      "height": 27192200,
+      "recommended_version": "29.0.0",
+      "compatible_versions": [
+        "29.0.0-rc1",
+        "29.0.0"
+      ],
+      "binaries": {
+        "linux/amd64": "https://github.com/osmosis-labs/osmosis/releases/download/v29.0.0/osmosisd-29.0.0-linux-amd64?checksum=6999331507e5119228456a64f733eb1d945f5392ffcfd4673bdad25886b19a7e",
+        "linux/arm64": "https://github.com/osmosis-labs/osmosis/releases/download/v29.0.0/osmosisd-29.0.0-linux-arm64?checksum=079d836d1bf009aab09149eb79d3c187980c5116b8319e09c66a8cae7fa0704c"
+      },
+      "previous_version_name": "v28.0.1+",
+      "next_version_name": ""
+    }
+  ]
+}

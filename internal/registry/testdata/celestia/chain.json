@@ -1,0 +1,68 @@
+{
+  "$schema": "../chain.schema.json",
+  "chain_name": "celestia",
+  "chain_type": "cosmos",
+  "chain_id": "celestia",
+  "network_type": "mainnet",
+  "status": "live",
+  "pretty_name": "Celestia",
+  "daemon_name": "celestia-appd",
+  "node_home": "$HOME/.celestia-app",
+  "bech32_prefix": "celestia",
+  "key_algos": [
+    "secp256k1"
+  ],
+  "slip44": 118,
+  "fees": {
+    "fee_tokens": [
+      {
+        "denom": "utia",
+        "fixed_min_gas_price": 0.002,
+        "low_gas_price": 0.01,
+        "average_gas_price": 0.02,
+        "high_gas_price": 0.1
+      }
+    ]
+  },
+  "staking": {
+    "staking_tokens": [
+      {
+        "denom": "utia"
+      }
+    ]
+  },
+  "codebase": {
+    "git_repo": "https://github.com/celestiaorg/celestia-app",
+    "recommended_version": "v10.5.0",
+    "compatible_versions": [
+      "v10.4.0",
+      "v10.5.0"
+    ],
+    "binaries": {
+      "linux/amd64": "https://github.com/celestiaorg/celestia-app/releases/download/v10.5.0/celestia-app_Linux_x86_64.tar.gz",
+      "linux/arm64": "https://github.com/celestiaorg/celestia-app/releases/download/v10.5.0/celestia-app_Linux_arm64.tar.gz",
+      "darwin/amd64": "https://github.com/celestiaorg/celestia-app/releases/download/v10.5.0/celestia-app_Darwin_x86_64.tar.gz",
+      "darwin/arm64": "https://github.com/celestiaorg/celestia-app/releases/download/v10.5.0/celestia-app_Darwin_arm64.tar.gz"
+    },
+    "sdk": {
+      "type": "cosmos",
+      "repo": "https://github.com/celestiaorg/cosmos-sdk",
+      "version": "v0.52.12",
+      "tag": "v0.52.12"
+    }
+  },
+  "snapshots": [
+    {
+      "provider": "Polkachu",
+      "url": "https://polkachu.com/tendermint_snapshots/celestia",
+      "type": "pruned",
+      "compression": "lz4"
+    },
+    {
+      "provider": "Crouton Digital",
+      "url": "https://storage.crouton.digital/mainnet/celestia/snapshots/celestia_latest.tar.lz4",
+      "type": "pruned",
+      "compression": "lz4"
+    }
+  ]
+}

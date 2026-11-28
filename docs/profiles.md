@@ -8,6 +8,7 @@ unknown fields.
 forklab profile list
 forklab profile show xrplevm
 forklab profile create mychain --from simd --chain-id mychain-1
+forklab profile import cosmoshub
 forklab profile edit mychain --binary "1.0.0=path:/usr/local/bin/simd"
 forklab profile validate ./mychain.yaml
 ```
@@ -32,6 +33,76 @@ built-in profile saves a user copy.
 
 Both set a 30s voting period and a 20s expedited voting period. Run
 `forklab profile show <name>` to read one in full.
+
+## Import from the chain registry
+
+`profile import <chain>` reads a chain's entry in
+[cosmos/chain-registry](https://github.com/cosmos/chain-registry) and saves a
+user profile. `<chain>` is the registry directory, such as `cosmoshub` or
+`testnets/osmosistestnet`. A bare name that is not a mainnet directory is
+looked up under `testnets`.
+
+```sh
+forklab profile import cosmoshub
+forklab profile import osmosistestnet --name osmo-test
+forklab profile import noble --bond-denom ustake
+forklab profile import osmosis --registry ~/code/chain-registry
+```
+
+| Flag | Meaning |
+|------|---------|
+| `--name` | Profile name. The default is the registry directory name. |
+| `--registry` | Base URL or local checkout directory. The default is `https://raw.githubusercontent.com/cosmos/chain-registry/master`. |
+| `--force` | Replace a user profile of that name, or shadow a built-in one. Without it both are errors. |
+| field flags | Every field flag of `profile create`. A flag overrides the registry or fills a field that the registry lacks. |
+
+The import reads `chain.json` and, when the chain has one, `versions.json`:
+
+| Profile field | Registry data |
+|---------------|---------------|
+| `binary_name`, `chain_id`, `bech32_prefix` | `daemon_name`, `chain_id`, `bech32_prefix` |
+| `key_algo` | The first of `key_algos`, with `ethsecp256k1` written as `eth_secp256k1`. `secp256k1` when the list is absent. |
+| `bond_denom` | `staking.staking_tokens[0].denom` |
+| `fee_denom`, `gas_prices` | The first of `fees.fee_tokens`: its `denom`, and its `average_gas_price`, else `low_gas_price`, else `fixed_min_gas_price` |
+| `binaries` | One version per `versions.json` entry and for the `codebase` block. The version is `recommended_version` without a path and without the leading `v`. |
+| `upgrade_name` | `v{version}` or `{version}`, the one that gives more of the `name` values in `versions.json` |
+| `snapshots` | Each of `snapshots` that is a page forklab can discover an archive on, under its provider name, such as `polkachu` |
+| `block_time`, `gov` | Not in the registry. The import sets `1s`, a 30s voting period, and a 20s expedited voting period. |
+
+A version becomes a `url` binary when the registry has a release binary for
+this machine's system and architecture. `{version}` replaces the version in
+the URL. `{os}`, `{Os}`, and `{arch}` replace the system and the architecture
+only when the registry lists at least two of them and the template gives
+every URL that the registry lists. Otherwise the URL is literal and the
+profile works on this platform only. When the current version has no release
+binary for this platform, the import writes a `git` binary from `git_repo` and
+the tag, with the build command `make build` and the output
+`build/<binary_name>`. These two are guesses. Check them against the
+repository before you fetch the binary. Older versions without a release
+binary are not imported.
+
+The result, as text and in `--json`, lists:
+
+- `fields`: every field of the saved profile with its `source`. `registry` is
+  registry data, `default` is a forklab setting that the registry does not
+  describe, `guess` is the build of a `git` binary, and `flag` is a value
+  from a flag.
+- `upgrade_names`: for each version, the upgrade name in the registry and the
+  name that `upgrade_name` gives. Many chains name an upgrade `v31` and
+  release it as `31.0.0`, which one template cannot give. When `match` is
+  false, pass the registry name to `upgrade schedule --name`.
+- `skipped_versions`: the registry versions that were not imported.
+- `todo`: what the registry cannot tell. `fresh_patches`, `fork_patches`,
+  `export_args`, and `extra_ports` are never in the registry.
+
+> [!IMPORTANT]
+> An imported profile is valid, but the registry does not say what a fresh
+> genesis of the chain needs. For example, a `cosmoshub` import starts a
+> fresh lab of `gaiad` 28.0.0 that makes blocks, and every transaction fails
+> until `fresh_patches` set the fee denom and the gas price of the chain's
+> `feemarket` module. When the registry lacks a required field, such as the
+> staking token of `noble` and `xrplevm`, the import fails and names the flag
+> that sets it.
 
 ## Fields
 

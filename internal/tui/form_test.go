@@ -180,6 +180,11 @@ func TestFormArgv(t *testing.T) {
 			"forklab profile create mysimd --from simd --block-time 500ms --binary 0.53.8=path:/x/simd --json",
 		},
 		{
+			"profile import", profileImportSpec,
+			map[string]string{"chain": "testnets/osmosistestnet", "name": "osmotest", "registry": "/src/chain-registry", "force": "true"},
+			"forklab profile import testnets/osmosistestnet --name osmotest --registry /src/chain-registry --force --json",
+		},
+		{
 			"profile edit, changed fields only", profileEditSpec,
 			map[string]string{"voting-period": "30s", "expedited-voting-period": "", "bin-version": "0.54.0", "bin-kind": "git", "bin-location": "https://g/x", "bin-ref": "v0.54.0", "bin-build": "make build", "bin-out": "build/simd"},
 			"forklab profile edit lsimd --binary 0.54.0=git:https://g/x --binary-ref 0.54.0=v0.54.0 --binary-build '0.54.0=make build' --binary-out 0.54.0=build/simd --voting-period 30s --expedited-voting-period '' --json",
