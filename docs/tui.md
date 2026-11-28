@@ -114,7 +114,8 @@ The builder lists the recipe's steps and opens a form for each action.
 | `Esc` | Close the builder |
 
 Choose a transaction, query, assertion, height wait, pause, manual hold,
-resume, raw store lookup, or local script. The form shows the fields for
+resume, raw store lookup, local script, upgrade, governance proposal or
+vote, or node action. The form shows the fields for
 that action. Command arguments support quotes and Go templates, such as
 `bank balances '{{ .accounts.test0.address }}'`. The builder saves arguments
 as YAML lists without implicit shell parsing. Save changes before running.

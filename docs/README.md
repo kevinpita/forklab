@@ -33,8 +33,9 @@ forklab runs one lab at a time. Many labs and profiles can exist on disk.
 - [Docker runtime](docker.md). Labs that run each validator in its own
   container: logging in, names and ports, the image, file ownership, and
   limits.
-- [Runbooks](runbooks.md). Reusable recipes, assertions, exact-height pause,
-  raw stores, and execution reports.
+- [Runbooks](runbooks.md). Reusable recipes, assertions, upgrade, gov, and
+  node steps, exact-height pause, raw stores, execution reports, and a
+  rehearsal in CI.
 - [Development](development.md). The toolchain, `just` recipes, end-to-end
   tests, and rendering the screenshots.
 

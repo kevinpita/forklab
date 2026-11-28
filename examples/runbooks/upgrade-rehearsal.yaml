@@ -1,0 +1,74 @@
+# A full upgrade rehearsal: pre-checks, the upgrade, and post-checks.
+# It runs as written on a fresh xrplevm lab created on 11.1.1:
+#
+#   forklab lab create rehearsal --profile xrplevm --version 11.1.1 --validators 2 --chain-id xrplevm_1449999-1
+#   forklab lab up rehearsal
+#   forklab runbook run examples/runbooks/upgrade-rehearsal.yaml --lab rehearsal --report report.json
+#
+# To adapt it to another chain, change vars and the queries your chain needs.
+version: 1
+name: upgrade-rehearsal
+vars:
+  # The profile version to upgrade to, and the name of its upgrade handler.
+  target: "11.2.0"
+  plan: v11.2.0
+  amount: "1000"
+steps:
+  # Before the upgrade: the chain takes transactions and has no plan.
+  - id: send_before
+    tx:
+      from: test0
+      args:
+        - bank
+        - send
+        - "{{ .accounts.test0.address }}"
+        - "{{ .accounts.test1.address }}"
+        - "{{ .vars.amount }}{{ .fee_denom }}"
+  - id: balance_before
+    query: [bank, balance, "{{ .accounts.test1.address }}", "{{ .fee_denom }}"]
+  - assert: '.steps.send_before.code == 0'
+
+  # The upgrade: proposal, vote, halt at the plan height, and restart of
+  # every node on the new binary. `in` must cover the voting period in blocks.
+  - id: upgrade
+    upgrade:
+      version: "{{ .vars.target }}"
+      name: "{{ .vars.plan }}"
+      in: 45
+  - assert: >-
+      .vars as $vars | .steps.upgrade |
+      .upgraded and .plan.name == $vars.plan and .height > .plan.height and
+      all(.nodes[]; .version == $vars.target and .state == "running")
+
+  # After the upgrade: the handler ran at the plan height, state survived,
+  # and the new binary takes transactions, restarts, and passes votes.
+  - id: applied
+    query: [upgrade, applied, "{{ .vars.plan }}"]
+  - assert: '(.steps.applied.height | tonumber) == .steps.upgrade.plan.height'
+  - id: balance_kept
+    query: [bank, balance, "{{ .accounts.test1.address }}", "{{ .fee_denom }}"]
+  - assert: '.steps.balance_kept.balance.amount == .steps.balance_before.balance.amount'
+  - id: restart
+    node:
+      action: restart
+      target: "1"
+  - assert: 'all(.steps.restart[]; .state == "running")'
+  - id: send_after
+    tx:
+      from: test1
+      args:
+        - bank
+        - send
+        - "{{ .accounts.test1.address }}"
+        - "{{ .accounts.test0.address }}"
+        - "{{ .vars.amount }}{{ .fee_denom }}"
+  - assert: '.steps.send_after.code == 0 and .steps.send_after.height > .steps.upgrade.plan.height'
+  - id: proposal
+    gov:
+      submit:
+        template: text
+        title: "post-upgrade check for {{ .vars.plan }}"
+        auto_vote: true
+  - id: tally
+    query: [gov, tally, "{{ .steps.proposal.proposal_id }}"]
+  - assert: '.steps.proposal.proposal_id > 0 and (.steps.tally.tally.yes_count | tonumber) > 0'

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -93,6 +94,47 @@ func newNodeListCmd(a *app, labDir *string) *cobra.Command {
 	}
 }
 
+// nodeControl is one node start, stop, kill, or restart: sel is a node
+// index or all, timeout bounds a stop, and binary and version are node
+// restart's --binary and --version.
+type nodeControl struct {
+	action, sel     string
+	binary, version string
+	timeout         time.Duration
+}
+
+// controlNode does what n says through the lab's supervisor and returns the
+// nodes it touched. A paused lab refuses start and restart.
+func controlNode(ctx context.Context, a *app, stderr io.Writer, labDir string, n nodeControl) (nodeList, error) {
+	var path, version string
+	if n.action == "start" || n.action == "restart" {
+		if err := requireUnpaused(labDir); err != nil {
+			return nil, err
+		}
+	}
+	if n.action == "restart" {
+		var err error
+		if path, version, err = restartBinary(ctx, a, stderr, labDir, n.binary, n.version); err != nil {
+			return nil, err
+		}
+	}
+	c, err := ensureSupervisor(ctx, labDir)
+	if err != nil {
+		return nil, err
+	}
+	switch n.action {
+	case "start":
+		return c.Start(n.sel)
+	case "stop":
+		return c.Stop(n.sel, n.timeout)
+	case "kill":
+		return c.Kill(n.sel)
+	case "restart":
+		return c.Restart(n.sel, path, version, n.timeout)
+	}
+	return nil, fmt.Errorf("node action %q: want start, stop, kill, or restart", n.action)
+}
+
 func newNodeStartCmd(a *app, labDir *string) *cobra.Command {
 	return &cobra.Command{
 		ValidArgsFunction: completeNodes(true),
@@ -100,18 +142,11 @@ func newNodeStartCmd(a *app, labDir *string) *cobra.Command {
 		Short:             "Start a node, or all of them",
 		Args:              nodeArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := requireUnpaused(*labDir); err != nil {
-				return err
-			}
-			c, err := ensureSupervisor(cmd.Context(), *labDir)
+			nodes, err := controlNode(cmd.Context(), a, cmd.ErrOrStderr(), *labDir, nodeControl{action: "start", sel: args[0]})
 			if err != nil {
 				return err
 			}
-			nodes, err := c.Start(args[0])
-			if err != nil {
-				return err
-			}
-			return a.print(cmd, nodeList(nodes))
+			return a.print(cmd, nodes)
 		},
 	}
 }
@@ -124,15 +159,11 @@ func newNodeStopCmd(a *app, labDir *string) *cobra.Command {
 		Short:             "Stop a node with SIGTERM and wait for it to exit",
 		Args:              nodeArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := ensureSupervisor(cmd.Context(), *labDir)
+			nodes, err := controlNode(cmd.Context(), a, cmd.ErrOrStderr(), *labDir, nodeControl{action: "stop", sel: args[0], timeout: timeout})
 			if err != nil {
 				return err
 			}
-			nodes, err := c.Stop(args[0], timeout)
-			if err != nil {
-				return err
-			}
-			return a.print(cmd, nodeList(nodes))
+			return a.print(cmd, nodes)
 		},
 	}
 	cmd.Flags().DurationVar(&timeout, "timeout", supervisor.DefaultStopTimeout, "how long to wait for the node to exit")
@@ -146,15 +177,11 @@ func newNodeKillCmd(a *app, labDir *string) *cobra.Command {
 		Short:             "Kill a node with SIGKILL to simulate a crash",
 		Args:              nodeArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := ensureSupervisor(cmd.Context(), *labDir)
+			nodes, err := controlNode(cmd.Context(), a, cmd.ErrOrStderr(), *labDir, nodeControl{action: "kill", sel: args[0]})
 			if err != nil {
 				return err
 			}
-			nodes, err := c.Kill(args[0])
-			if err != nil {
-				return err
-			}
-			return a.print(cmd, nodeList(nodes))
+			return a.print(cmd, nodes)
 		},
 	}
 }
@@ -168,22 +195,11 @@ func newNodeRestartCmd(a *app, labDir *string) *cobra.Command {
 		Short:             "Stop a node and start it again, optionally with another binary",
 		Args:              nodeArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := requireUnpaused(*labDir); err != nil {
-				return err
-			}
-			path, version, err := restartBinary(cmd.Context(), a, cmd.ErrOrStderr(), *labDir, binary, version)
+			nodes, err := controlNode(cmd.Context(), a, cmd.ErrOrStderr(), *labDir, nodeControl{action: "restart", sel: args[0], binary: binary, version: version, timeout: timeout})
 			if err != nil {
 				return err
 			}
-			c, err := ensureSupervisor(cmd.Context(), *labDir)
-			if err != nil {
-				return err
-			}
-			nodes, err := c.Restart(args[0], path, version, timeout)
-			if err != nil {
-				return err
-			}
-			return a.print(cmd, nodeList(nodes))
+			return a.print(cmd, nodes)
 		},
 	}
 	cmd.Flags().DurationVar(&timeout, "timeout", supervisor.DefaultStopTimeout, "how long to wait for the node to exit")

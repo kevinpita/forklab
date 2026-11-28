@@ -59,6 +59,16 @@ forklab node restart --binary 11.2.0 0
 forklab node restart --binary 11.2.0 1
 ```
 
+## Rehearse an upgrade as one recipe
+
+A [runbook](runbooks.md#upgrades-governance-and-node-control) has an
+`upgrade` step with the options of `upgrade schedule`, next to steps that
+check state before and after it. The
+[upgrade rehearsal example](../examples/runbooks/upgrade-rehearsal.yaml)
+runs this page's upgrade that way, and
+[Run a rehearsal in CI](runbooks.md#run-a-rehearsal-in-ci) runs it
+unattended.
+
 ## Cosmovisor mode
 
 By default the forklab supervisor swaps the binaries. A lab created with

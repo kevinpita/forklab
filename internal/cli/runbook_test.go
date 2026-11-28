@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -124,5 +125,79 @@ func TestInvalidStoreRunbookRejectedBeforeEarlierScript(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("script executed before store validation: %v", err)
+	}
+}
+
+func TestRunbookWriteShowKeepsUpgradeGovAndNodeSteps(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "rehearsal.yaml")
+	document := `{"version":1,"steps":[` +
+		`{"id":"up","upgrade":{"version":"{{ .vars.target }}","in":45,"name":"v2","expedited":true,"no_auto_swap":true,"no_wait":true}},` +
+		`{"upgrade":{"version":"2.0.0","height":120}},` +
+		`{"node":{"action":"restart","target":"all","binary":"/bin/chaind","version":"2.0.0"}},` +
+		`{"id":"prop","gov":{"submit":{"template":"params","title":"t","summary":"s","metadata":"m","deposit":"1stake","expedited":true,"module":"staking","msg_type":"/x.MsgUpdateParams","set":["max_validators=50"],"auto_vote":true}}},` +
+		`{"gov":{"submit":{"template":"upgrade","name":"v2","height":90,"info":"i"}}},` +
+		`{"gov":{"submit":{"file":"proposal.json"}}},` +
+		`{"gov":{"vote":{"proposal":"{{ .steps.prop.proposal_id }}","option":"no_with_veto","from":["val0","gov"]}}}]}`
+	if code, out, stderr := run("runbook", "write", file, "--document", document, "--json"); code != 0 {
+		t.Fatalf("write %d out=%s stderr=%s", code, out, stderr)
+	}
+	code, out, stderr := run("runbook", "show", file, "--json")
+	var env struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil || code != 0 {
+		t.Fatalf("show=%s stderr=%s err=%v", out, stderr, err)
+	}
+	var want, got any
+	if err := json.Unmarshal([]byte(document), &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(env.Data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("round trip changed the recipe:\n got %s\nwant %s", env.Data, document)
+	}
+	for _, bad := range []string{
+		`{"version":1,"steps":[{"upgrade":{"version":"2.0.0"}}]}`,
+		`{"version":1,"steps":[{"gov":{"submit":{"template":"upgrade"}}}]}`,
+		`{"version":1,"steps":[{"node":{"action":"reboot","target":"all"}}]}`,
+	} {
+		if code, _, _ := run("runbook", "write", file, "--document", bad, "--force"); code != 2 {
+			t.Errorf("bad document %s: code=%d", bad, code)
+		}
+	}
+}
+
+func TestExampleRunbooksAreValid(t *testing.T) {
+	files, err := filepath.Glob("../../examples/runbooks/*.yaml")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("examples=%v err=%v", files, err)
+	}
+	for _, file := range files {
+		if code, _, stderr := run("runbook", "validate", file); code != 0 {
+			t.Errorf("%s: %s", file, stderr)
+		}
+	}
+}
+
+func TestFailedGovStepKeepsItsProposalInTheReport(t *testing.T) {
+	dir, _ := fakeExecLab(t, 0, false)
+	file := filepath.Join(t.TempDir(), "case.yaml")
+	recipe := "version: 1\nsteps:\n - id: vote\n   gov: {vote: {proposal: 5, option: 'yes', from: [nobody]}}\n - node: {action: stop, target: all}\n"
+	if err := os.WriteFile(file, []byte(recipe), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := run("runbook", "run", file, "--lab", dir, "--report", filepath.Join(t.TempDir(), "report.json"), "--json")
+	var env struct {
+		Data runbook.Report `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil || code != 1 || len(env.Data.Steps) != 1 {
+		t.Fatalf("code=%d envelope=%s err=%v", code, out, err)
+	}
+	step := env.Data.Steps[0]
+	output, _ := step.Output.(map[string]any)
+	if step.Action != "gov" || !strings.Contains(step.Error, `"nobody" is not a lab key`) || output["proposal_id"] != float64(5) {
+		t.Fatalf("step=%+v", step)
 	}
 }

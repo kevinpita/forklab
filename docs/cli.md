@@ -77,7 +77,7 @@ For tab completion and the `fl`, `flab`, and `flogs` helpers, see
 | `runbook validate <file.yaml>` | Validate a YAML recipe without contacting a chain |
 | `runbook show <file.yaml>` | Print a validated recipe as YAML or JSON |
 | `runbook write <file.yaml> --document '<json>'` | Validate and save a recipe as YAML, with `--force` to overwrite |
-| `runbook run <file.yaml>` | Execute steps in order and save a report, including on execution failure |
+| `runbook run <file.yaml>` | Execute steps in order, including upgrades, proposals, and node control, and save a report, including on execution failure |
 | `store <module> <hex-key>` | Inspect raw store bytes, with optional `--height` or `--prefix` |
 | `tui` | Open the terminal UI, the same as `forklab` with no command |
 | `skill` | Print the bundled agent skill |
@@ -87,8 +87,9 @@ Run `forklab <command> --help` for every flag. [Upgrades](upgrades.md) and
 [Fork mode](fork-mode.md) cover `upgrade`, `lab create --cosmovisor`, and
 `lab create --fork` in depth, and [Docker runtime](docker.md) covers
 `lab create --runtime docker`.
-[Runbooks](runbooks.md) covers YAML recipes, templates, exact-height pause,
-manual resume, and raw store inspection.
+[Runbooks](runbooks.md) covers YAML recipes, templates, upgrade, gov, and
+node steps, exact-height pause, manual resume, raw store inspection, and a
+rehearsal in CI.
 
 ## Scripts and agents
 

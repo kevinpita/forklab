@@ -109,6 +109,12 @@ Check `cosmovisor` in `lab show --json` before you reason about pids or
 binary paths, and read [cosmovisor mode](upgrades.md#cosmovisor-mode).
 
 For repeatable transactions and assertions, read [runbooks](runbooks.md).
+A recipe can also hold a whole upgrade rehearsal: its `upgrade`, `gov`, and
+`node` steps run the same code as `upgrade schedule`, `gov submit`,
+`gov vote`, and the `node` commands, and later steps read their output,
+such as `.steps.<id>.proposal_id`. Use one recipe instead of shell around
+those commands when the run must be unattended, for example
+[in CI](runbooks.md#run-a-rehearsal-in-ci).
 Validate the recipe before `runbook run`, then inspect its saved report,
 including on failure. Validation checks structure, not chain support or
 resolved template values. Script steps execute local programs.
@@ -145,7 +151,7 @@ See the [action log](cli.md#action-log) for the format.
 - [Fork mode](fork-mode.md): snapshot discovery, export, and validator takeover.
 - [Upgrades](upgrades.md): schedule, swap, cancel, recover, and reset.
 - [Docker runtime](docker.md): containers per validator, `docker exec`, image, ports, and limits.
-- [Runbooks](runbooks.md): transactions, assertions, pause, stores, scripts, and reports.
+- [Runbooks](runbooks.md): transactions, assertions, upgrade, gov, and node steps, pause, stores, scripts, reports, and CI.
 - [TUI](tui.md): forms, governance, runbook builder, keys, and command previews.
 - [Development](development.md): toolchain, checks, extensions, and end-to-end tests.
 - [Project README](../README.md): installation and first lab.

@@ -27,7 +27,9 @@ description: "Use for any localnet or local chain work on Cosmos SDK chains: sta
    Finish with the target, operation, and relevant current state established.
 5. Execute the requested work using `--json` where supported. Parse the
    output as specified below, and inspect the process exit status. For
-   runbooks, validate first and retain the execution report.
+   runbooks, validate first and retain the execution report. For an
+   unattended upgrade rehearsal, write one runbook with `upgrade`, `gov`,
+   and `node` steps and assertions around them instead of chaining commands.
    Consult command help when an error identifies missing or invalid input.
 6. Verify the requested result against lab or chain state. Check `status`
    for heights, `gov show` for proposal status and tally, or `upgrade status`

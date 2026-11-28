@@ -217,3 +217,18 @@ func TestDedupeKeepsFirstOrder(t *testing.T) {
 		t.Errorf("dedupe = %v", got)
 	}
 }
+
+func TestGovSubmitUsageErrorsNameFlags(t *testing.T) {
+	dir, _ := fakeExecLab(t, 0, false)
+	for want, args := range map[string][]string{
+		"--template upgrade needs --name and --height":            {"--template", "upgrade", "--name", "v2"},
+		"--template params needs --module and at least one --set": {"--template", "params", "--module", "staking"},
+		`--template "community": want text, upgrade, or params`:   {"--template", "community"},
+		"give a proposal file or --template, not both":            {},
+	} {
+		code, _, stderr := run(append([]string{"gov", "submit", "--lab", dir}, args...)...)
+		if code != 2 || !strings.HasPrefix(stderr, "Error: "+want+"\n") {
+			t.Errorf("%v: code %d, stderr %q, want %q", args, code, stderr, want)
+		}
+	}
+}
