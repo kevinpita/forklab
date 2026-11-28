@@ -96,6 +96,9 @@ func checkpointErr(labName string, err error) error {
 	case errors.Is(err, lab.ErrCheckpointBusy):
 		// The error names the lab already.
 		return fmt.Errorf("%w; run this one again when it has finished", err)
+	case errors.Is(err, lab.ErrRunning):
+		// The error names the lab already.
+		return fmt.Errorf("%w; stop it first with forklab lab down %s, or pass --force", err, labName)
 	}
 	return fmt.Errorf("lab %s: %w", labName, err)
 }

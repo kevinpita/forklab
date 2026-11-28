@@ -1,7 +1,9 @@
 package lab
 
 import (
+	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -180,12 +182,7 @@ func TestCheckpointHoldsTheChainStateAndRestoreReturnsToIt(t *testing.T) {
 	}
 	want = saved
 	want["node0/node.log"], want["node0/config/app.toml"] = after["node0/node.log"], after["node0/config/app.toml"]
-	got := readTree(t, dir)
-	for name := range got {
-		if rel, _ := filepath.Rel("checkpoints", name); filepath.IsLocal(rel) || name == checkpointLock {
-			delete(got, name)
-		}
-	}
+	got := labTree(t, dir)
 	if !reflect.DeepEqual(got, want) {
 		for name := range want {
 			if got[name] != want[name] {
@@ -329,12 +326,13 @@ func TestRestoreRefusesACheckpointWhoseBinariesAreGone(t *testing.T) {
 }
 
 // labTree is readTree of the lab in dir without its checkpoints and the
-// checkpoint lock: what a restore sets and a refused command leaves alone.
+// checkpoint and supervisor locks: what a restore sets and a refused
+// command leaves alone.
 func labTree(t *testing.T, dir string) map[string]string {
 	t.Helper()
-	tree := readTree(t, dir)
+	tree, supervisorLock := readTree(t, dir), supervisor.Paths{}.Lock()
 	for name := range tree {
-		if rel, _ := filepath.Rel("checkpoints", name); filepath.IsLocal(rel) || name == checkpointLock {
+		if rel, _ := filepath.Rel("checkpoints", name); filepath.IsLocal(rel) || name == checkpointLock || name == supervisorLock {
 			delete(tree, name)
 		}
 	}
@@ -448,13 +446,17 @@ func TestRestoreNeedsNothingOfTheCheckpointOnceItChangesTheLab(t *testing.T) {
 // one at a time, a file of the checkpoint that checkpoint.json accounts
 // for: the restore fails before it touches the lab.
 func TestRestoreRefusesACheckpointThatIsNotWhatItsManifestDescribes(t *testing.T) {
-	for _, tc := range []struct{ name, gone string }{
-		{"nodes.json", "nodes.json"},
-		{"chain state of a node", "node1/data/blockstore.db"},
-		{"pending plan", "upgrade.json"},
+	for _, tc := range []struct{ name, gone, upgrade string }{
+		{name: "nodes.json", gone: "nodes.json"},
+		{name: "chain state of a node", gone: "node1/data/blockstore.db"},
+		{name: "pending plan", gone: "upgrade.json"},
+		{name: "completed upgrade", gone: "upgrade.json", upgrade: `{"completed":{"name":"v1","height":20}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, _, v2 := checkpointLab(t)
+			if tc.upgrade != "" {
+				writeTree(t, dir, map[string]string{"upgrade.json": tc.upgrade})
+			}
 			if _, err := SaveCheckpoint(dir, "pre", false); err != nil {
 				t.Fatal(err)
 			}
@@ -470,6 +472,77 @@ func TestRestoreRefusesACheckpointThatIsNotWhatItsManifestDescribes(t *testing.T
 			if left, _ := filepath.Glob(filepath.Join(dir, "checkpoints", "*.*")); len(left) != 0 {
 				t.Errorf("work directories left behind: %v", left)
 			}
+			lock, err := supervisor.TryLock(supervisor.Paths{Dir: dir}.Lock())
+			if err != nil {
+				t.Fatalf("supervisor lock after the refused restore: %v, want it free", err)
+			}
+			_ = lock.Close()
 		})
+	}
+}
+
+// TestRestoreHoldsOffASupervisorUntilItEnds starts a supervisor once the
+// restore has staged the checkpoint: it finds the lab taken and leaves, so
+// no node runs on the chain state the swap replaces.
+func TestRestoreHoldsOffASupervisorUntilItEnds(t *testing.T) {
+	t.Setenv("FORKLAB_HOME", t.TempDir())
+	dir, _, v2 := checkpointLab(t)
+	saved := labTree(t, dir)
+	if _, err := SaveCheckpoint(dir, "pre", false); err != nil {
+		t.Fatal(err)
+	}
+	runLab(t, dir, v2)
+	var started error
+	restoreStaged = func() {
+		// A done context makes a supervisor that does start return at once
+		// instead of serving.
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		started = supervisor.Run(ctx, supervisor.Options{LabDir: dir, Log: io.Discard})
+	}
+	t.Cleanup(func() { restoreStaged = func() {} })
+	if _, err := RestoreCheckpoint(dir, "pre"); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(started, supervisor.ErrAlreadyRunning) {
+		t.Errorf("supervisor started during the restore: %v, want ErrAlreadyRunning", started)
+	}
+	checkTree(t, "after restore", labTree(t, dir), saved)
+}
+
+// TestCheckpointSaveAndRestoreRefuseALabWhoseSupervisorRuns holds the
+// lab's supervisor lock, as a running supervisor does: a save and a
+// restore are refused before they copy or change anything, and both work
+// once the supervisor is gone.
+func TestCheckpointSaveAndRestoreRefuseALabWhoseSupervisorRuns(t *testing.T) {
+	dir, _, v2 := checkpointLab(t)
+	if _, err := SaveCheckpoint(dir, "pre", false); err != nil {
+		t.Fatal(err)
+	}
+	runLab(t, dir, v2)
+	lock, err := supervisor.TryLock(supervisor.Paths{Dir: dir}.Lock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := readTree(t, dir)
+	for _, tc := range []struct {
+		name string
+		do   func() error
+	}{
+		{"save", func() error { _, err := SaveCheckpoint(dir, "other", false); return err }},
+		{"save over a checkpoint", func() error { _, err := SaveCheckpoint(dir, "pre", true); return err }},
+		{"restore", func() error { _, err := RestoreCheckpoint(dir, "pre"); return err }},
+	} {
+		if err := tc.do(); !errors.Is(err, ErrRunning) {
+			t.Errorf("%s while a supervisor runs: %v, want ErrRunning", tc.name, err)
+		}
+	}
+	checkTree(t, "after the refused commands", readTree(t, dir), before)
+	_ = lock.Close()
+	if _, err := SaveCheckpoint(dir, "other", false); err != nil {
+		t.Errorf("save after the supervisor ended: %v", err)
+	}
+	if _, err := RestoreCheckpoint(dir, "pre"); err != nil {
+		t.Errorf("restore after the supervisor ended: %v", err)
 	}
 }

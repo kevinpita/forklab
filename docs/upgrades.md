@@ -235,6 +235,15 @@ while its data is copied. Like `lab reset`, they refuse a running lab,
 `--force` also replaces a checkpoint of the same name. `list` and `delete`
 work while the lab runs.
 
+While a `save` or `restore` copies and swaps chain state, it holds the
+lab's supervisor lock, so a `lab up` started meanwhile starts no node until
+it ends: the up waits a few seconds for a supervisor and fails when the
+command has not ended by then. A `save` or `restore` that finds a
+supervisor or a node of the lab running when it takes the lock fails with
+`lab is running` and changes nothing. Only the supervisor and its nodes
+are held off: other commands, such as `lab reset` and `lab delete`, are
+not.
+
 Only one `save`, `restore`, or `delete` works on a lab's checkpoints at a
 time. A second one does not wait: it fails with
 `another checkpoint command is running`. Run it again when the first has
@@ -277,9 +286,11 @@ once more while it runs. forklab checks the free space first. In a
 cosmovisor lab the size includes each node's copies of the binaries.
 
 A restore first copies the checkpoint next to the lab's data, checks the
-copy against `checkpoint.json`, and then swaps it in. A copy that fails
-leaves the lab as it was, and so does a checkpoint that has lost
-`nodes.json` or part of its state: the restore refuses it with
+copy against `checkpoint.json`, and then swaps it in. `checkpoint.json`
+records which of `nodes.json`, `upgrade.json`, and `pause.json` the save
+copied, with a digest of each. A copy that fails leaves the lab as it was,
+and so does a checkpoint that has lost or changed one of those files or
+part of its chain state: the restore refuses it with
 `its files are not what checkpoint.json describes`. If the swap itself is
 interrupted, run the restore again.
 
