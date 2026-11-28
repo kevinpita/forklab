@@ -128,6 +128,7 @@ func newLabCreateCmd(a *app) *cobra.Command {
 		Short: "Create a lab with a fresh genesis, or one forked from a snapshot",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			actionLab = args[0]
 			if progressFormat != "" && progressFormat != "json" {
 				return output.Usagef("--progress must be json")
 			}
@@ -472,6 +473,7 @@ func newLabShowCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			actionLab = c.Name
 			v := labView{Config: c, Dir: dir, Running: running(dir)}
 			if showMnemonics {
 				data, err := os.ReadFile(lab.MnemonicsPath(dir))
@@ -515,6 +517,7 @@ func newLabDeleteCmd(a *app) *cobra.Command {
 			if err := lab.CheckName(args[0]); err != nil {
 				return output.Usage(err)
 			}
+			actionLab = args[0]
 			if force {
 				dir, err := l.Path(args[0])
 				if err != nil {
@@ -526,6 +529,9 @@ func newLabDeleteCmd(a *app) *cobra.Command {
 				}
 			}
 			dir, err := l.Delete(args[0])
+			if errors.Is(err, lab.ErrNotFound) {
+				actionLab = ""
+			}
 			if errors.Is(err, lab.ErrRunning) {
 				return fmt.Errorf("%w; stop it first with forklab lab down %s, or pass --force", err, args[0])
 			}

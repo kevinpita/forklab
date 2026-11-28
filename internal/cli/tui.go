@@ -23,13 +23,15 @@ func newTUICmd(a *app) *cobra.Command {
 	return cmd
 }
 
-// openTUI runs the terminal UI until the user quits; tests replace it.
+// openTUI runs the terminal UI until the user quits; tests replace it. The
+// UI's refreshes are forklab commands on timers, so they stay out of the
+// action log.
 var openTUI = func(ctx context.Context, theme string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	return tui.Run(ctx, tui.Runner{Exe: exe}, theme)
+	return tui.Run(ctx, tui.Runner{Exe: exe, Env: append(os.Environ(), "FORKLAB_ACTION_LOG=off")}, theme)
 }
 
 func runTUI(a *app, cmd *cobra.Command, theme string) error {

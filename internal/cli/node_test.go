@@ -16,12 +16,20 @@ import (
 )
 
 // TestMain lets the node commands spawn this test binary as the supervisor:
-// EnsureRunning re-executes os.Executable() with "supervisor run".
+// EnsureRunning re-executes os.Executable() with "supervisor run". Every
+// command writes the action log, so the tests get a home of their own.
 func TestMain(m *testing.M) {
 	if os.Getenv("FORKLAB_TEST_CHILD") != "" && len(os.Args) > 1 && (os.Args[1] == "supervisor" || os.Args[1] == "upgrade") {
 		os.Exit(Run(os.Args[1:], os.Stdout, os.Stderr))
 	}
-	os.Exit(m.Run())
+	home, err := os.MkdirTemp("", "forklab-test")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("FORKLAB_HOME", home)
+	code := m.Run()
+	_ = os.RemoveAll(home)
+	os.Exit(code)
 }
 
 // shellNode is a node that prints a greeting and exits 0 on SIGTERM.

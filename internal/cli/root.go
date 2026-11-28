@@ -4,12 +4,14 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/kevinpita/forklab/internal/cli/output"
 	"github.com/spf13/cobra"
@@ -57,15 +59,22 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	return execute(a, root, args, stdout, stderr)
 }
 
-func execute(a *app, root *cobra.Command, args []string, stdout, stderr io.Writer) int {
+func execute(a *app, root *cobra.Command, args []string, stdout, stderr io.Writer) (code int) {
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 
+	start := time.Now()
+	actionLab = ""
 	started := false
 	markStarted(root, &started)
 
-	err := root.Execute()
+	cmd, err := root.ExecuteC()
+	defer func() {
+		if err := logAction(cmd, args, start, code); err != nil {
+			_, _ = fmt.Fprintf(stderr, "warning: action log: %v\n", err)
+		}
+	}()
 	if err == nil {
 		return int(output.CodeOK)
 	}

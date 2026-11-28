@@ -4,6 +4,8 @@
 UI with panels for nodes, consensus, proposals, upgrades, accounts, labs,
 profiles, and binaries. Every action runs a `forklab ... --json` command, and
 the TUI shows that command before it runs.
+The commands the TUI runs are not written to the
+[action log](cli.md#action-log). Opening the TUI writes one record.
 
 ![Nodes panel with the live log of node0](../.github/assets/tui-main.png)
 

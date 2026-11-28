@@ -109,6 +109,55 @@ forklab is built for scripts and agents as well as people:
 > `completion` and `shell init` print shell code and reject `--json` with a
 > usage error envelope.
 
+## Action log
+
+Every `forklab` command, with or without `--json`, appends one JSON line to
+`~/.forklab/logs/<lab>/<YYYY-MM-DD>/<HH>.jsonl`. The day and hour are the
+local time when the command started. `<lab>` is the lab the command resolved
+from its positional name, `--lab`, or the [default lab](#choosing-the-lab).
+Commands with no lab write to `~/.forklab/logs/_global/`. These are
+`profile`, `binary`, `version`, `lab list`, usage errors, and a lab that was
+not found. A `lab create <name>` that fails still logs under `<name>`, also
+when the lab was never created.
+
+forklab writes the record once, when the command ends:
+
+```json
+{"ts":"2026-11-27T14:03:12+01:00","cmd":"lab up","argv":["lab","up","demo","--json"],"exit":0,"ms":8412}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `ts` | Command start, RFC 3339 with the local offset |
+| `cmd` | Command path, empty for bare `forklab` or an unknown command |
+| `argv` | Arguments as typed |
+| `exit` | Exit code |
+| `ms` | Duration in milliseconds |
+
+Help, `completion`, `shell init`, shell tab-completion requests, and the
+internal supervisor process are not logged. Set `FORKLAB_ACTION_LOG=off` to
+turn the log off. The [TUI](tui.md) sets it for the commands it runs, so
+opening the TUI writes one record and its actions write none.
+
+The log does not store command output on stdout or stderr.
+
+> [!WARNING]
+> `argv` is stored as typed. A secret passed as an argument, for example
+> through `exec -- ...`, stays in the log. Log directories have mode 0700
+> and log files 0600.
+
+The logs live outside `labs/<lab>/`, so `lab delete` and `lab reset` keep
+them. forklab never rotates or removes them. Delete the files by hand. When a
+log write fails, forklab prints a warning on stderr and the command result
+does not change.
+
+To list one day of a lab's commands with their exit codes:
+
+```sh
+cat ~/.forklab/logs/demo/2026-11-27/*.jsonl |
+  jq -r '[.ts, .exit, (.argv | join(" "))] | @tsv'
+```
+
 ## Files
 
 | Path | Contents |
@@ -117,6 +166,7 @@ forklab is built for scripts and agents as well as people:
 | `~/.forklab/bin/` | Binary cache |
 | `~/.forklab/snapshots/` | Snapshot downloads and exports |
 | `~/.forklab/labs/<lab>/` | Lab config, keyring and mnemonics, node homes and logs |
+| `~/.forklab/logs/<lab>/<day>/<hour>.jsonl` | [Action log](#action-log), one JSON line per command |
 
 Set `FORKLAB_HOME` to move `~/.forklab`. [Profiles](profiles.md#where-profiles-live)
 lists the other places user profiles can live.

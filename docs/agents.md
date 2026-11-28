@@ -130,6 +130,12 @@ A successful command alone does not prove the intended chain state.
 Report the lab, action, observed result, and any remaining pause or pending
 upgrade. Preserve useful report paths and command errors in the handoff.
 
+Each forklab command appends one JSON record to
+`~/.forklab/logs/<lab>/<day>/<hour>.jsonl`, or to `logs/_global/` when it has
+no lab. The record holds the arguments, exit code, and duration, but not the
+output. Read it to see which commands ran against a lab and how they ended.
+See the [action log](cli.md#action-log) for the format.
+
 ## Documentation map
 
 - [Documentation index](README.md): overview and topic entry points.

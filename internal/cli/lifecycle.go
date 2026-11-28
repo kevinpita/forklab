@@ -18,8 +18,17 @@ import (
 
 // resolveLab turns a --lab value into a lab directory. A value with a slash,
 // or . or .., is a directory, anything else a lab name. Without a value it
-// picks the running lab, else the only lab.
-func resolveLab(arg string) (string, error) {
+// picks the running lab, else the only lab. The action log gets the name in
+// the lab's lab.yaml.
+func resolveLab(arg string) (dir string, err error) {
+	defer func() {
+		if err != nil {
+			return
+		}
+		if c, err := lab.Load(dir); err == nil {
+			actionLab = c.Name
+		}
+	}()
 	if strings.Contains(arg, "/") || arg == "." || arg == ".." {
 		return filepath.Abs(arg)
 	}
@@ -118,6 +127,7 @@ func newLabUpCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			actionLab = c.Name
 			if err := requireUnpaused(dir); err != nil {
 				return err
 			}
@@ -236,6 +246,7 @@ func newLabDownCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			actionLab = c.Name
 			nodes, stopped, err := downLab(cmd.Context(), dir, timeout)
 			if err != nil {
 				return fmt.Errorf("lab %s: down: %w", c.Name, err)
@@ -284,6 +295,7 @@ func newLabResetCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			actionLab = c.Name
 			if force {
 				if _, _, err := downLab(cmd.Context(), dir, supervisor.DefaultStopTimeout); err != nil {
 					return fmt.Errorf("lab %s: down: %w", c.Name, err)
