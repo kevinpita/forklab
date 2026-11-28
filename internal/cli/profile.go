@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"runtime"
@@ -187,8 +188,11 @@ func newProfileCreateCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if s.HasUser(name) {
+			exists := func() error {
 				return fmt.Errorf("profile %s already exists; use profile edit", name)
+			}
+			if s.HasUser(name) {
+				return exists()
 			}
 			d := profile.Document{}
 			if from != "" {
@@ -202,7 +206,10 @@ func newProfileCreateCmd(a *app) *cobra.Command {
 			if err := f.apply(cmd.Flags(), &d); err != nil {
 				return err
 			}
-			e, err := s.Save(d)
+			e, err := s.Create(d)
+			if errors.Is(err, fs.ErrExist) {
+				return exists()
+			}
 			if err != nil {
 				return withFlagHints(err)
 			}
@@ -266,10 +273,13 @@ func newProfileImportCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			exists := func() error {
+				return fmt.Errorf("profile %s already exists; use --force to overwrite it or --name to save under another name", name)
+			}
 			switch {
 			case force:
 			case s.HasUser(name):
-				return fmt.Errorf("profile %s already exists; use --force to overwrite it or --name to save under another name", name)
+				return exists()
 			case profile.IsBuiltin(name):
 				return fmt.Errorf("profile %s is built in; use --name to save under another name or --force to shadow it", name)
 			}
@@ -285,7 +295,14 @@ func newProfileImportCmd(a *app) *cobra.Command {
 			if err := f.apply(cmd.Flags(), &d); err != nil {
 				return err
 			}
-			saved, err := s.Save(d)
+			save := s.Create
+			if force {
+				save = s.Save
+			}
+			saved, err := save(d)
+			if !force && errors.Is(err, fs.ErrExist) {
+				return exists()
+			}
 			if errors.As(err, new(profile.Errors)) {
 				return fmt.Errorf("%s does not map to a valid profile; %w", e.Location, withFlagHints(err))
 			}

@@ -2,11 +2,14 @@ package cli
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kevinpita/forklab/internal/profile"
@@ -334,6 +337,48 @@ func TestProfileImportOverwriteNeedsForce(t *testing.T) {
 	shadow := importJSON(t, "xrplevm", "--registry", registryFixtures, "--bond-denom", "apoa", "--force")
 	if shadow.Data.Origin != "user" {
 		t.Errorf("forced shadow origin = %q", shadow.Data.Origin)
+	}
+}
+
+func TestProfileImportRaceKeepsWinner(t *testing.T) {
+	configDir(t)
+	reached, release := make(chan struct{}), make(chan struct{})
+	var requests atomic.Int32
+	files := http.FileServer(http.Dir(registryFixtures))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			close(reached)
+			<-release
+		}
+		files.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	unblock := sync.OnceFunc(func() { close(release) })
+
+	// The overtaken import runs on its own root, executed directly, so the
+	// two imports share no CLI state beyond the profile store.
+	root := newRootCmd(&app{})
+	root.SetArgs([]string{"profile", "import", "kava", "--registry", srv.URL, "--chain-id", "kava-slow-1"})
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	slow, done := make(chan error, 1), make(chan struct{})
+	go func() {
+		defer close(done)
+		slow <- root.Execute()
+	}()
+	defer func() { unblock(); <-done }()
+	select {
+	case <-reached:
+	case err := <-slow:
+		t.Fatalf("first import finished before its registry request: %v", err)
+	}
+	importJSON(t, "kava", "--registry", srv.URL, "--chain-id", "kava-fast-1")
+	unblock()
+	if err := <-slow; err == nil || !strings.Contains(err.Error(), "profile kava already exists; use --force") {
+		t.Errorf("overtaken import error = %v, want the collision", err)
+	}
+	if got := runJSON(t, 0, "profile", "show", "kava").Data.Profile.ChainID; got != "kava-fast-1" {
+		t.Errorf("chain_id = %q, want the winning import's kava-fast-1", got)
 	}
 }
 
