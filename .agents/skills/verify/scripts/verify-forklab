@@ -1,0 +1,633 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=$(cd "$SCRIPT_DIR/../../../.." && pwd)
+
+die() {
+	printf 'verify-forklab: %s\n' "$*" >&2
+	exit 1
+}
+
+json_escape() {
+	python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$1"
+}
+
+run_dir_for() {
+	printf '/tmp/fl-v-%s' "$1"
+}
+
+load_run() {
+	local run_id=$1
+	[[ -n "$run_id" ]] || die "--run <id> is required"
+	local env_file
+	env_file="$(run_dir_for "$run_id")/env.sh"
+	[[ -f "$env_file" ]] || die "run '$run_id' not found (missing $env_file)"
+	# shellcheck disable=SC1090
+	source "$env_file"
+}
+
+ns_exec() {
+	local pid=$1
+	shift
+	nsenter --preserve-credentials -U -n -t "$pid" \
+		env \
+		FORKLAB_HOME="$FORKLAB_HOME" \
+		FORKLAB_CONFIG_DIR="$FORKLAB_CONFIG_DIR" \
+		PATH="$REPO_ROOT/bin:$PATH" \
+		"$@"
+}
+
+resolve_tmux() {
+	if command -v tmux >/dev/null 2>&1; then
+		command -v tmux
+		return 0
+	fi
+	if command -v nix >/dev/null 2>&1; then
+		nix shell nixpkgs#tmux -c sh -c 'command -v tmux' 2>/dev/null || true
+		return 0
+	fi
+	return 0
+}
+
+find_cached_bin() {
+	local profile=$1 version=$2 binary_name=$3
+	local home_dir=${HOME:-}
+	[[ -n "$home_dir" ]] || return 1
+	local match
+	match=$(find "$home_dir/.forklab/bin/$profile" -maxdepth 2 -type f -name "$binary_name" -path "*/${version}-*/*" 2>/dev/null | head -n 1 || true)
+	if [[ -n "$match" && -x "$match" ]]; then
+		printf '%s\n' "$match"
+		return 0
+	fi
+	return 1
+}
+
+cmd_launch() {
+	local run_id="" evidence_dir="" profile="xrplevm" version="" upgrade_version=""
+	local bin_path="" upgrade_bin_path="" validators="2" chain_id=""
+	local no_build=0 no_lab=0 lab_name="demo"
+
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--run-id) run_id=$2; shift 2 ;;
+		--evidence) evidence_dir=$2; shift 2 ;;
+		--profile) profile=$2; shift 2 ;;
+		--version) version=$2; shift 2 ;;
+		--upgrade-version) upgrade_version=$2; shift 2 ;;
+		--bin-path) bin_path=$2; shift 2 ;;
+		--upgrade-bin-path) upgrade_bin_path=$2; shift 2 ;;
+		--validators) validators=$2; shift 2 ;;
+		--chain-id) chain_id=$2; shift 2 ;;
+		--lab) lab_name=$2; shift 2 ;;
+		--no-build) no_build=1; shift ;;
+		--no-lab) no_lab=1; shift ;;
+		*) die "unknown launch flag: $1" ;;
+		esac
+	done
+
+	if [[ -z "$run_id" ]]; then
+		run_id=$(python3 -c 'import secrets; print(secrets.token_hex(4))')
+	fi
+	if [[ -z "$evidence_dir" ]]; then
+		evidence_dir="/tmp/fl-v-ev-$run_id"
+	fi
+
+	case "$profile" in
+	xrplevm)
+		[[ -n "$version" ]] || version="11.1.1"
+		[[ -n "$upgrade_version" ]] || upgrade_version="11.2.0"
+		[[ -n "$chain_id" ]] || chain_id="xrplevm_1449999-1"
+		;;
+	simd)
+		[[ -n "$version" ]] || version="0.53.8"
+		[[ -n "$chain_id" ]] || chain_id="simd-1"
+		;;
+	*)
+		[[ -n "$version" ]] || die "--version is required for custom profile '$profile'"
+		;;
+	esac
+
+	local run_dir
+	run_dir=$(run_dir_for "$run_id")
+	[[ ! -e "$run_dir" ]] || die "run directory already exists: $run_dir (pick another --run-id or run cleanup)"
+
+	if [[ "$no_build" -eq 0 ]]; then
+		(cd "$REPO_ROOT" && just build >/dev/null)
+	fi
+
+	local forklab_bin="$REPO_ROOT/bin/forklab"
+	[[ -x "$forklab_bin" ]] || die "missing executable $forklab_bin (run without --no-build)"
+
+	local ver_json expected_version
+	ver_json=$("$forklab_bin" version --json)
+	expected_version=$(printf '%s' "$ver_json" | jq -er '.ok == true and (.data.version | length > 0) | if . then true else error("bad version") end' >/dev/null && printf '%s' "$ver_json" | jq -r '.data.version')
+
+	mkdir -p "$run_dir/h" "$run_dir/c" "$run_dir/links" "$evidence_dir"
+
+	# Start a detached private user+network namespace holder with loopback up.
+	# Using setsid -f ensures the holder survives across separate shell sessions,
+	# and writing $$ from inside the namespace records the exact holder PID.
+	local netns_pid_file="$run_dir/netns.pid"
+	setsid -f unshare -rn sh -c 'ip link set lo up && printf "%s\n" "$$" > "$1" && exec sleep 86400' _ "$netns_pid_file" </dev/null >/dev/null 2>&1
+
+	local netns_pid="" ready=0
+	for _ in $(seq 1 50); do
+		if [[ -s "$netns_pid_file" ]]; then
+			netns_pid=$(tr -d '[:space:]' <"$netns_pid_file" 2>/dev/null || true)
+			if [[ "$netns_pid" =~ ^[0-9]+$ ]] && kill -0 "$netns_pid" 2>/dev/null && \
+				nsenter --preserve-credentials -U -n -t "$netns_pid" ip -o addr show lo 2>/dev/null | grep -q '127\.0\.0\.1'; then
+				ready=1
+				break
+			fi
+		fi
+		sleep 0.1
+	done
+	if [[ "$ready" -ne 1 ]]; then
+		[[ -n "$netns_pid" ]] && kill "$netns_pid" 2>/dev/null || true
+		rm -rf "$run_dir"
+		die "failed to initialize private network namespace via setsid -f unshare -rn"
+	fi
+
+	local tmux_bin
+	tmux_bin=$(resolve_tmux)
+
+	# Resolve local binaries so offline namespaces work without network access.
+	local binary_name="exrpd"
+	if [[ "$profile" == "simd" ]]; then
+		binary_name="simd"
+	fi
+
+	if [[ -z "$bin_path" ]]; then
+		if [[ "$profile" == "xrplevm" ]]; then
+			bin_path=${FORKLAB_EXRPD_OLD:-${FORKLAB_EXRPD:-}}
+		elif [[ "$profile" == "simd" ]]; then
+			bin_path=${FORKLAB_SIMD:-}
+		fi
+		if [[ -z "$bin_path" ]]; then
+			bin_path=$(find_cached_bin "$profile" "$version" "$binary_name" || true)
+		fi
+	fi
+
+	if [[ -z "$upgrade_bin_path" && -n "$upgrade_version" && "$profile" == "xrplevm" ]]; then
+		upgrade_bin_path=${FORKLAB_EXRPD_NEW:-}
+		if [[ -z "$upgrade_bin_path" ]]; then
+			upgrade_bin_path=$(find_cached_bin "$profile" "$upgrade_version" "$binary_name" || true)
+		fi
+	fi
+
+	export FORKLAB_HOME="$run_dir/h"
+	export FORKLAB_CONFIG_DIR="$run_dir/c"
+
+	local edit_args=()
+	if [[ -n "$bin_path" ]]; then
+		[[ -x "$bin_path" ]] || die "binary path is not executable: $bin_path"
+		ln -sf "$(realpath "$bin_path")" "$run_dir/links/${binary_name}-${version}"
+		edit_args+=(--binary "${version}=path:$run_dir/links/${binary_name}-${version}")
+	fi
+	if [[ -n "$upgrade_bin_path" && -n "$upgrade_version" ]]; then
+		[[ -x "$upgrade_bin_path" ]] || die "upgrade binary path is not executable: $upgrade_bin_path"
+		ln -sf "$(realpath "$upgrade_bin_path")" "$run_dir/links/${binary_name}-${upgrade_version}"
+		edit_args+=(--binary "${upgrade_version}=path:$run_dir/links/${binary_name}-${upgrade_version}")
+	fi
+
+	if [[ ${#edit_args[@]} -gt 0 ]]; then
+		ns_exec "$netns_pid" "$forklab_bin" profile edit "$profile" "${edit_args[@]}" --json >/dev/null
+	fi
+
+	local seeded_lab=""
+	if [[ "$no_lab" -eq 0 ]]; then
+		[[ -n "$bin_path" ]] || die "no local $profile $version binary found; pass --bin-path or set FORKLAB_EXRPD_OLD / FORKLAB_SIMD, or pass --no-lab"
+		local create_args=(lab create "$lab_name" --profile "$profile" --version "$version" --validators "$validators" --json)
+		if [[ -n "$chain_id" ]]; then
+			create_args+=(--chain-id "$chain_id")
+		fi
+		ns_exec "$netns_pid" "$forklab_bin" "${create_args[@]}" >/dev/null
+		ns_exec "$netns_pid" "$forklab_bin" lab up "$lab_name" --json >/dev/null
+
+		local blocks_ok=0
+		for _ in $(seq 1 45); do
+			local st
+			st=$(ns_exec "$netns_pid" "$forklab_bin" status --lab "$lab_name" --json 2>/dev/null || true)
+			if printf '%s' "$st" | jq -e '.ok == true and .data.height >= 2 and (.data.nodes | length > 0) and (all(.data.nodes[]; .up == true))' >/dev/null 2>&1; then
+				blocks_ok=1
+				break
+			fi
+			sleep 1
+		done
+		if [[ "$blocks_ok" -ne 1 ]]; then
+			ns_exec "$netns_pid" "$forklab_bin" lab down "$lab_name" >/dev/null 2>&1 || true
+			kill "$netns_pid" 2>/dev/null || true
+			rm -rf "$run_dir"
+			die "seeded lab '$lab_name' failed to reach height >= 2 with all nodes up"
+		fi
+		seeded_lab="$lab_name"
+	fi
+
+	cat >"$run_dir/env.sh" <<EOF
+RUN_ID=$(printf '%q' "$run_id")
+RUN_DIR=$(printf '%q' "$run_dir")
+EVIDENCE_DIR=$(printf '%q' "$evidence_dir")
+REPO_ROOT=$(printf '%q' "$REPO_ROOT")
+FORKLAB_BIN=$(printf '%q' "$forklab_bin")
+EXPECTED_VERSION=$(printf '%q' "$expected_version")
+FORKLAB_HOME=$(printf '%q' "$run_dir/h")
+FORKLAB_CONFIG_DIR=$(printf '%q' "$run_dir/c")
+NETNS_PID=$(printf '%q' "$netns_pid")
+TMUX_SOCKET=$(printf '%q' "fl-v-$run_id")
+TMUX_BIN=$(printf '%q' "$tmux_bin")
+LAB_NAME=$(printf '%q' "$seeded_lab")
+PROFILE=$(printf '%q' "$profile")
+CHAIN_ID=$(printf '%q' "$chain_id")
+BASE_VERSION=$(printf '%q' "$version")
+UPGRADE_VERSION=$(printf '%q' "$upgrade_version")
+EOF
+
+	jq -n \
+		--arg run_id "$run_id" \
+		--arg run_dir "$run_dir" \
+		--arg evidence_dir "$evidence_dir" \
+		--arg forklab_bin "$forklab_bin" \
+		--arg version "$expected_version" \
+		--arg lab "$seeded_lab" \
+		--arg profile "$profile" \
+		--arg base_version "$version" \
+		--arg upgrade_version "$upgrade_version" \
+		--arg tmux_bin "$tmux_bin" \
+		--argjson netns_pid "$netns_pid" \
+		'{ok:true,run_id:$run_id,run_dir:$run_dir,evidence_dir:$evidence_dir,forklab_bin:$forklab_bin,version:$version,netns_pid:$netns_pid,lab:$lab,profile:$profile,base_version:$base_version,upgrade_version:$upgrade_version,tmux_available:($tmux_bin != "")}'
+}
+
+cmd_doctor() {
+	local run_id=""
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--run) run_id=$2; shift 2 ;;
+		*) die "unknown doctor flag: $1" ;;
+		esac
+	done
+	load_run "$run_id"
+
+	local errors=()
+	local current_version="" loopback_ok=false home_isolated=false lab_ok=true height=0 nodes_up=0 nodes_total=0
+
+	if [[ ! -x "$FORKLAB_BIN" ]]; then
+		errors+=("binary missing or not executable: $FORKLAB_BIN")
+	else
+		current_version=$("$FORKLAB_BIN" version --json 2>/dev/null | jq -r '.data.version // empty' || true)
+		if [[ "$current_version" != "$EXPECTED_VERSION" ]]; then
+			errors+=("binary version mismatch: got '$current_version', expected '$EXPECTED_VERSION'")
+		fi
+	fi
+
+	if [[ "$FORKLAB_HOME" == "$RUN_DIR/"* && "$FORKLAB_CONFIG_DIR" == "$RUN_DIR/"* ]]; then
+		home_isolated=true
+	else
+		errors+=("FORKLAB_HOME or FORKLAB_CONFIG_DIR is outside $RUN_DIR")
+	fi
+
+	if ! kill -0 "$NETNS_PID" 2>/dev/null; then
+		errors+=("netns holder pid $NETNS_PID is not running")
+	elif nsenter --preserve-credentials -U -n -t "$NETNS_PID" ip -o addr show lo 2>/dev/null | grep -q '127\.0\.0\.1'; then
+		loopback_ok=true
+	else
+		errors+=("cannot enter netns pid $NETNS_PID or loopback is down")
+	fi
+
+	if [[ -n "$LAB_NAME" && "$loopback_ok" == "true" ]]; then
+		local st
+		st=$(ns_exec "$NETNS_PID" "$FORKLAB_BIN" status --lab "$LAB_NAME" --json 2>/dev/null || true)
+		if printf '%s' "$st" | jq -e '.ok == true' >/dev/null 2>&1; then
+			height=$(printf '%s' "$st" | jq '.data.height // 0')
+			nodes_total=$(printf '%s' "$st" | jq '.data.nodes | length')
+			nodes_up=$(printf '%s' "$st" | jq '[.data.nodes[] | select(.up == true)] | length')
+			if [[ "$nodes_total" -eq 0 || "$nodes_up" -ne "$nodes_total" || "$height" -lt 1 ]]; then
+				lab_ok=false
+				errors+=("lab '$LAB_NAME' unhealthy: height=$height up=$nodes_up/$nodes_total")
+			fi
+		else
+			lab_ok=false
+			errors+=("status --lab $LAB_NAME failed")
+		fi
+	fi
+
+	local ok=true
+	if [[ ${#errors[@]} -gt 0 ]]; then
+		ok=false
+	fi
+
+	local errs_json="[]"
+	if [[ ${#errors[@]} -gt 0 ]]; then
+		errs_json=$(printf '%s\n' "${errors[@]}" | jq -R . | jq -s .)
+	fi
+
+	jq -n \
+		--argjson ok "$ok" \
+		--arg run_id "$RUN_ID" \
+		--arg version "$current_version" \
+		--arg expected_version "$EXPECTED_VERSION" \
+		--arg forklab_home "$FORKLAB_HOME" \
+		--arg evidence_dir "$EVIDENCE_DIR" \
+		--arg lab "$LAB_NAME" \
+		--argjson netns_pid "$NETNS_PID" \
+		--argjson loopback_ok "$loopback_ok" \
+		--argjson home_isolated "$home_isolated" \
+		--argjson lab_ok "$lab_ok" \
+		--argjson height "$height" \
+		--argjson nodes_up "$nodes_up" \
+		--argjson nodes_total "$nodes_total" \
+		--argjson errors "$errs_json" \
+		'{ok:$ok,run_id:$run_id,version:$version,expected_version:$expected_version,netns_pid:$netns_pid,loopback_ok:$loopback_ok,home_isolated:$home_isolated,forklab_home:$forklab_home,evidence_dir:$evidence_dir,lab:$lab,lab_ok:$lab_ok,height:$height,nodes_up:$nodes_up,nodes_total:$nodes_total,errors:$errors}'
+
+	[[ "$ok" == "true" ]]
+}
+
+cmd_cli() {
+	local run_id="" capture=""
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--run) run_id=$2; shift 2 ;;
+		--capture) capture=$2; shift 2 ;;
+		--) shift; break ;;
+		*) die "unknown cli flag (put forklab args after --): $1" ;;
+		esac
+	done
+	load_run "$run_id"
+	[[ $# -gt 0 ]] || die "missing forklab arguments after --"
+
+	if [[ -z "$capture" ]]; then
+		ns_exec "$NETNS_PID" "$FORKLAB_BIN" "$@"
+		return $?
+	fi
+
+	local out_base="$EVIDENCE_DIR/$capture"
+	mkdir -p "$(dirname "$out_base")"
+	local stdout_file="${out_base}.stdout"
+	local stderr_file="${out_base}.stderr"
+	local meta_file="${out_base}.meta.json"
+	local ts
+	ts=$(date -Iseconds)
+
+	set +e
+	ns_exec "$NETNS_PID" "$FORKLAB_BIN" "$@" >"$stdout_file" 2>"$stderr_file"
+	local rc=$?
+	set -e
+
+	local argv_json
+	argv_json=$(printf '%s\n' "$@" | jq -R . | jq -s .)
+	jq -n \
+		--arg run_id "$RUN_ID" \
+		--arg ts "$ts" \
+		--arg bin "$FORKLAB_BIN" \
+		--argjson argv "$argv_json" \
+		--argjson exit_code "$rc" \
+		'{run_id:$run_id,ts:$ts,bin:$bin,argv:$argv,exit_code:$exit_code}' >"$meta_file"
+
+	cat "$stdout_file"
+	cat "$stderr_file" >&2
+	return "$rc"
+}
+
+require_tmux() {
+	if [[ -z "${TMUX_BIN:-}" || ! -x "$TMUX_BIN" ]]; then
+		TMUX_BIN=$(resolve_tmux)
+	fi
+	[[ -n "$TMUX_BIN" && -x "$TMUX_BIN" ]] || die "tmux is not available (install tmux or ensure nix shell nixpkgs#tmux works)"
+}
+
+cmd_tui_start() {
+	local run_id="" cols="140" rows="40"
+	local extra_args=()
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--run) run_id=$2; shift 2 ;;
+		--cols) cols=$2; shift 2 ;;
+		--rows) rows=$2; shift 2 ;;
+		--) shift; extra_args=("$@"); break ;;
+		*) die "unknown tui-start flag: $1" ;;
+		esac
+	done
+	load_run "$run_id"
+	require_tmux
+
+	"$TMUX_BIN" -L "$TMUX_SOCKET" kill-server >/dev/null 2>&1 || true
+
+	local cmd_parts=(
+		nsenter --preserve-credentials -U -n -t "$NETNS_PID"
+		env
+		"FORKLAB_HOME=$FORKLAB_HOME"
+		"FORKLAB_CONFIG_DIR=$FORKLAB_CONFIG_DIR"
+		"PATH=$REPO_ROOT/bin:$PATH"
+		"TERM=xterm-256color"
+		"$FORKLAB_BIN"
+	)
+	if [[ ${#extra_args[@]} -gt 0 ]]; then
+		cmd_parts+=("${extra_args[@]}")
+	fi
+
+	local quoted_cmd=""
+	printf -v quoted_cmd '%q ' "${cmd_parts[@]}"
+
+	"$TMUX_BIN" -L "$TMUX_SOCKET" new-session -d -s verify -x "$cols" -y "$rows" "$quoted_cmd"
+	jq -n --arg run_id "$RUN_ID" --arg socket "$TMUX_SOCKET" --argjson cols "$cols" --argjson rows "$rows" \
+		'{ok:true,run_id:$run_id,tmux_socket:$socket,session:"verify",cols:$cols,rows:$rows}'
+}
+
+cmd_tui_wait() {
+	local run_id="" text="" timeout=15
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--run) run_id=$2; shift 2 ;;
+		--text) text=$2; shift 2 ;;
+		--timeout) timeout=$2; shift 2 ;;
+		*) die "unknown tui-wait flag: $1" ;;
+		esac
+	done
+	load_run "$run_id"
+	require_tmux
+	[[ -n "$text" ]] || die "--text is required"
+
+	local deadline=$(( $(date +%s) + timeout ))
+	while true; do
+		local pane
+		pane=$("$TMUX_BIN" -L "$TMUX_SOCKET" capture-pane -p -t verify 2>/dev/null || true)
+		if printf '%s' "$pane" | grep -Fq "$text"; then
+			return 0
+		fi
+		if [[ $(date +%s) -ge $deadline ]]; then
+			printf 'timed out waiting for %q in tmux pane:\n%s\n' "$text" "$pane" >&2
+			return 1
+		fi
+		sleep 0.2
+	done
+}
+
+cmd_tui_keys() {
+	local run_id="" delay="0.12"
+	local keys=()
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--run) run_id=$2; shift 2 ;;
+		--delay) delay=$2; shift 2 ;;
+		*) keys+=("$1"); shift ;;
+		esac
+	done
+	load_run "$run_id"
+	require_tmux
+	[[ ${#keys[@]} -gt 0 ]] || die "provide at least one key"
+
+	for k in "${keys[@]}"; do
+		"$TMUX_BIN" -L "$TMUX_SOCKET" send-keys -t verify "$k"
+		sleep "$delay"
+	done
+}
+
+cmd_tui_text() {
+	local run_id=""
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--run) run_id=$2; shift 2 ;;
+		--) shift; break ;;
+		*) break ;;
+		esac
+	done
+	load_run "$run_id"
+	require_tmux
+	[[ $# -ge 1 ]] || die "provide text to send"
+
+	"$TMUX_BIN" -L "$TMUX_SOCKET" send-keys -t verify -l "$*"
+	sleep 0.1
+}
+
+cmd_tui_capture() {
+	local run_id="" out=""
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--run) run_id=$2; shift 2 ;;
+		--out) out=$2; shift 2 ;;
+		*) die "unknown tui-capture flag: $1" ;;
+		esac
+	done
+	load_run "$run_id"
+	require_tmux
+	[[ -n "$out" ]] || die "--out <relative-path> is required"
+
+	local dest="$EVIDENCE_DIR/$out"
+	mkdir -p "$(dirname "$dest")"
+	"$TMUX_BIN" -L "$TMUX_SOCKET" capture-pane -p -t verify >"$dest"
+	printf '%s\n' "$dest"
+}
+
+cmd_tui_stop() {
+	local run_id=""
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--run) run_id=$2; shift 2 ;;
+		*) die "unknown tui-stop flag: $1" ;;
+		esac
+	done
+	load_run "$run_id"
+	if [[ -n "${TMUX_BIN:-}" && -x "$TMUX_BIN" ]]; then
+		"$TMUX_BIN" -L "$TMUX_SOCKET" send-keys -t verify q >/dev/null 2>&1 || true
+		sleep 0.2
+		"$TMUX_BIN" -L "$TMUX_SOCKET" kill-server >/dev/null 2>&1 || true
+	fi
+}
+
+cmd_cleanup() {
+	local run_id=""
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--run) run_id=$2; shift 2 ;;
+		*) die "unknown cleanup flag: $1" ;;
+		esac
+	done
+	load_run "$run_id"
+
+	# 1. Stop only this run's tmux server.
+	if [[ -n "${TMUX_BIN:-}" && -x "$TMUX_BIN" ]]; then
+		"$TMUX_BIN" -L "$TMUX_SOCKET" send-keys -t verify q >/dev/null 2>&1 || true
+		sleep 0.1
+		"$TMUX_BIN" -L "$TMUX_SOCKET" kill-server >/dev/null 2>&1 || true
+	fi
+
+	# 2. Stop every lab inside this run's FORKLAB_HOME.
+	# supervisor.sock is on the host filesystem, so lab down still works even if NETNS_PID already exited.
+	if [[ -d "$FORKLAB_HOME/labs" ]]; then
+		for lab_path in "$FORKLAB_HOME/labs"/*; do
+			[[ -d "$lab_path" ]] || continue
+			local lname
+			lname=$(basename "$lab_path")
+			if kill -0 "$NETNS_PID" 2>/dev/null; then
+				ns_exec "$NETNS_PID" "$FORKLAB_BIN" lab down "$lname" >/dev/null 2>&1 || \
+					ns_exec "$NETNS_PID" "$FORKLAB_BIN" lab delete "$lname" --force >/dev/null 2>&1 || true
+			else
+				env FORKLAB_HOME="$FORKLAB_HOME" FORKLAB_CONFIG_DIR="$FORKLAB_CONFIG_DIR" \
+					"$FORKLAB_BIN" lab down "$lname" >/dev/null 2>&1 || \
+					env FORKLAB_HOME="$FORKLAB_HOME" FORKLAB_CONFIG_DIR="$FORKLAB_CONFIG_DIR" \
+					"$FORKLAB_BIN" lab delete "$lname" --force >/dev/null 2>&1 || true
+			fi
+		done
+	fi
+
+	# 3. Terminate only exact recorded PIDs from this run's lab dir (node.pid / *.pid).
+	if [[ -d "$FORKLAB_HOME/labs" ]]; then
+		while IFS= read -r pidfile; do
+			local p
+			p=$(grep -Eo '[0-9]+' "$pidfile" 2>/dev/null | head -n 1 || true)
+			if [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null; then
+				kill -TERM "$p" 2>/dev/null || true
+				sleep 0.2
+				kill -KILL "$p" 2>/dev/null || true
+			fi
+		done < <(find "$FORKLAB_HOME/labs" -type f -name '*.pid' 2>/dev/null)
+	fi
+
+	# 4. Terminate only this run's netns holder process.
+	if [[ -n "${NETNS_PID:-}" ]] && kill -0 "$NETNS_PID" 2>/dev/null; then
+		kill -TERM "$NETNS_PID" 2>/dev/null || true
+		sleep 0.1
+		kill -KILL "$NETNS_PID" 2>/dev/null || true
+	fi
+
+	# 5. Remove only the scratch directory, never EVIDENCE_DIR.
+	case "$RUN_DIR" in
+	/tmp/fl-v-*)
+		chmod -R u+w "$RUN_DIR" 2>/dev/null || true
+		rm -rf "$RUN_DIR"
+		;;
+	*)
+		die "refusing to delete unexpected RUN_DIR: $RUN_DIR"
+		;;
+	esac
+
+	local artifact_count=0
+	if [[ -d "$EVIDENCE_DIR" ]]; then
+		artifact_count=$(find "$EVIDENCE_DIR" -type f | wc -l | tr -d '[:space:]')
+	fi
+
+	jq -n \
+		--arg run_id "$RUN_ID" \
+		--arg removed_run_dir "$RUN_DIR" \
+		--arg evidence_dir "$EVIDENCE_DIR" \
+		--argjson evidence_files "$artifact_count" \
+		'{ok:true,run_id:$run_id,removed_run_dir:$removed_run_dir,evidence_dir:$evidence_dir,evidence_files:$evidence_files}'
+}
+
+subcmd=${1:-}
+[[ -n "$subcmd" ]] || die "usage: verify-forklab <launch|doctor|cli|tui-start|tui-wait|tui-keys|tui-text|tui-capture|tui-stop|cleanup> ..."
+shift
+
+case "$subcmd" in
+launch) cmd_launch "$@" ;;
+doctor) cmd_doctor "$@" ;;
+cli) cmd_cli "$@" ;;
+tui-start) cmd_tui_start "$@" ;;
+tui-wait) cmd_tui_wait "$@" ;;
+tui-keys) cmd_tui_keys "$@" ;;
+tui-text) cmd_tui_text "$@" ;;
+tui-capture) cmd_tui_capture "$@" ;;
+tui-stop) cmd_tui_stop "$@" ;;
+cleanup) cmd_cleanup "$@" ;;
+*) die "unknown subcommand: $subcmd" ;;
+esac
