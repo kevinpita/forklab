@@ -116,9 +116,11 @@ Every `forklab` command, with or without `--json`, appends one JSON line to
 local time when the command started. `<lab>` is the lab the command resolved
 from its positional name, `--lab`, or the [default lab](#choosing-the-lab).
 Commands with no lab write to `~/.forklab/logs/_global/`. These are
-`profile`, `binary`, `version`, `lab list`, usage errors, and a lab that was
-not found. A `lab create <name>` that fails still logs under `<name>`, also
-when the lab was never created.
+`profile`, `binary`, `version`, `lab list`, and a command that fails before
+it resolves its lab: an unknown command or flag, a missing required flag, or
+a lab that was not found. An error after that point, such as a bad node
+index, logs under the lab. A `lab create <name>` that passes the flag checks
+logs under `<name>`, also when the creation fails.
 
 forklab writes the record once, when the command ends:
 
@@ -133,6 +135,11 @@ forklab writes the record once, when the command ends:
 | `argv` | Arguments as typed |
 | `exit` | Exit code |
 | `ms` | Duration in milliseconds |
+
+forklab handles SIGINT and SIGTERM, so a canceled command is logged. A
+process that another signal ends leaves no record. Examples are `kill -9`
+and a streaming command whose reader closes the pipe, such as
+`forklab status -w --json | head -n 1`.
 
 Help, `completion`, `shell init`, shell tab-completion requests, and the
 internal supervisor process are not logged. Set `FORKLAB_ACTION_LOG=off` to

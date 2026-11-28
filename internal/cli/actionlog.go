@@ -31,17 +31,18 @@ func logAction(cmd *cobra.Command, argv []string, start time.Time, exit int) err
 		}
 	}
 	name := strings.Join(path, " ")
-	// A command that cannot run prints its help, the same as --help, unless a usage error stopped it.
-	if help, _ := cmd.Flags().GetBool("help"); (exit == 0 && (help || !cmd.Runnable())) || name == "shell init" {
+	// A command that cannot run prints its help, the same as --help, unless it got arguments or a usage error stopped it.
+	if help, _ := cmd.Flags().GetBool("help"); (exit == 0 && (help || !cmd.Runnable() && len(cmd.Flags().Args()) == 0)) || name == "shell init" {
 		return nil
 	}
+	// Log the status the shell saw: os.Exit keeps only the low 8 bits.
 	line, err := json.Marshal(struct {
 		TS   string   `json:"ts"`
 		Cmd  string   `json:"cmd"`
 		Argv []string `json:"argv"`
 		Exit int      `json:"exit"`
 		MS   int64    `json:"ms"`
-	}{start.Format(time.RFC3339), name, argv, exit, time.Since(start).Milliseconds()})
+	}{start.Format(time.RFC3339), name, argv, exit & 0xff, time.Since(start).Milliseconds()})
 	if err != nil {
 		return err
 	}

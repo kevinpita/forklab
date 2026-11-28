@@ -2,12 +2,16 @@ package cli
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kevinpita/forklab/internal/cli/output"
+	"github.com/spf13/cobra"
 )
 
 type actionRecord struct {
@@ -59,6 +63,7 @@ func TestActionLogFilesEachCommandUnderItsLab(t *testing.T) {
 		{"version", "--nope"},
 		{"nope"},
 		{"lab", "--nope"},
+		{"lab", "typo"},
 	} {
 		run(args...)
 	}
@@ -95,7 +100,7 @@ func TestActionLogFilesEachCommandUnderItsLab(t *testing.T) {
 	}{
 		{"alpha", []row{{"lab show", 0}, {"node logs", 0}, {"node logs", 0}, {"lab delete", 0}}},
 		{"beta", []row{{"lab create", 1}}},
-		{"_global", []row{{"lab show", 1}, {"lab delete", 1}, {"version", 0}, {"version", 2}, {"", 2}, {"lab", 2}}},
+		{"_global", []row{{"lab show", 1}, {"lab delete", 1}, {"version", 0}, {"version", 2}, {"", 2}, {"lab", 2}, {"lab", 0}}},
 	} {
 		lines, _ := actionLines(t, tt.lab)
 		var got []row
@@ -152,5 +157,21 @@ func TestActionLogFailureIsOnlyAWarning(t *testing.T) {
 	code, stdout, stderr := run("version", "--json")
 	if code != 0 || !strings.HasPrefix(stdout, `{"ok":true`) || !strings.HasPrefix(stderr, "warning: action log: ") || strings.Count(stderr, "\n") != 1 {
 		t.Errorf("code %d, stdout %q, stderr %q; want success and one warning line", code, stdout, stderr)
+	}
+}
+
+func TestActionLogRecordsTheExitStatusTheShellSees(t *testing.T) {
+	t.Setenv("FORKLAB_HOME", t.TempDir())
+	a := &app{}
+	root := newRootCmd(a)
+	root.AddCommand(&cobra.Command{Use: "killed", RunE: func(*cobra.Command, []string) error { return output.ExitStatus(-1) }})
+
+	if got := execute(a, root, []string{"killed"}, io.Discard, io.Discard); got != -1 {
+		t.Errorf("exit code = %d, want -1", got)
+	}
+	lines, _ := actionLines(t, "_global")
+	var rec actionRecord
+	if len(lines) != 1 || json.Unmarshal([]byte(lines[0]), &rec) != nil || rec.Exit != 255 {
+		t.Fatalf("log = %q, want one record with exit 255", lines)
 	}
 }
