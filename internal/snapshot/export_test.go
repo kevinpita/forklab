@@ -7,10 +7,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/kevinpita/forklab/internal/memory"
 	"github.com/kevinpita/forklab/internal/snapshot"
 )
 
@@ -148,6 +150,32 @@ func TestExportRunsOnceAndReusesTheExport(t *testing.T) {
 	}
 }
 
+// The export holds the whole state several times over, so it runs with a Go
+// memory limit sized to the available memory. The user's own limit stays.
+func TestExportGivesTheChainBinaryAMemoryLimit(t *testing.T) {
+	const script = `#!/bin/sh
+case "$1" in
+init) mkdir -p "$4/config" && touch "$4/config/config.toml" ;;
+export) echo "{\"limit\":\"$GOMEMLIMIT\"}" ;;
+esac
+`
+	limitOf := func() string {
+		t.Helper()
+		out := readFile(t, export(t, exportInput(t, fakeBinary(t, script))).Path)
+		return strings.TrimSuffix(strings.TrimPrefix(out, `{"limit":"`), "\"}\n")
+	}
+	if _, known := memory.Available(); known {
+		t.Setenv("GOMEMLIMIT", "")
+		if n, err := strconv.ParseUint(limitOf(), 10, 64); err != nil || n == 0 {
+			t.Fatalf("export ran with GOMEMLIMIT %q, want a byte count from the available memory", limitOf())
+		}
+	}
+	t.Setenv("GOMEMLIMIT", "123MiB")
+	if got := limitOf(); got != "123MiB" {
+		t.Fatalf("export ran with GOMEMLIMIT %q, want the user's 123MiB", got)
+	}
+}
+
 func TestExportKeepWorkKeepsExtractedData(t *testing.T) {
 	in := exportInput(t, fakeBinary(t, fakeChain))
 	in.KeepWork = true
@@ -239,5 +267,32 @@ func TestExportFailure(t *testing.T) {
 	out := filepath.Join(in.WorkDir, "exported-v1.2.3_dirty.json")
 	if exists(t, out) || exists(t, out+".partial") {
 		t.Fatal("failed export left an export file behind")
+	}
+}
+
+// A killed export is almost always the kernel ending a process that ran out
+// of memory. The error says so instead of quoting the last log line.
+func TestExportKilledNamesMemoryAsTheProbableCause(t *testing.T) {
+	const killedChain = `#!/bin/sh
+case "$1" in
+init) mkdir -p "$4/config" && touch "$4/config/config.toml" ;;
+export)
+	echo "exporting module evm" >&2
+	kill -KILL $$
+	;;
+esac
+`
+	in := exportInput(t, fakeBinary(t, killedChain))
+	_, err := snapshot.Export(context.Background(), in)
+	if err == nil {
+		t.Fatal("Export succeeded with a killed export command")
+	}
+	for _, want := range []string{"export:", "signal: killed", "probably out of memory during the chain state export", memory.Doc, "(log: "} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "exporting module evm") {
+		t.Errorf("error %q quotes the log of a killed process as the reason", err)
 	}
 }

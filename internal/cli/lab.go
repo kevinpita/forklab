@@ -133,8 +133,10 @@ func newLabCreateCmd(a *app) *cobra.Command {
 			if progressFormat != "" && progressFormat != "json" {
 				return output.Usagef("--progress must be json")
 			}
+			// Stderr carries the progress stream or plain warnings, not both.
+			in.Warn = cmd.ErrOrStderr()
 			if progressFormat == "json" {
-				in.Reporter = taskprogress.JSON(cmd.ErrOrStderr())
+				in.Reporter, in.Warn = taskprogress.JSON(cmd.ErrOrStderr()), nil
 			}
 			s, err := profile.DefaultStore()
 			if err != nil {

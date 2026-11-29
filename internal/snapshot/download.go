@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/kevinpita/forklab/internal/memory"
 )
 
 // Progress reports bytes done out of total. Total is -1 when unknown.
@@ -289,22 +291,9 @@ func CheckFreeSpace(dir string, need int64, basis string) error {
 		if basis != "" {
 			basis = " (" + basis + ")"
 		}
-		return fmt.Errorf("%w in %s: need %s%s, available %s", ErrNoSpace, dir, humanBytes(uint64(need)), basis, humanBytes(avail))
+		return fmt.Errorf("%w in %s: need %s%s, available %s", ErrNoSpace, dir, memory.Human(uint64(need)), basis, memory.Human(avail))
 	}
 	return nil
-}
-
-func humanBytes(n uint64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := uint64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
 type progressWriter struct {

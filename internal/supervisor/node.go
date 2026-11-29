@@ -3,11 +3,15 @@ package supervisor
 import (
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/kevinpita/forklab/internal/memory"
 )
 
 // State is a node's lifecycle phase: stopped (never started under this
@@ -39,7 +43,10 @@ type NodeStatus struct {
 	UptimeSeconds int64      `json:"uptime_seconds"`
 	ExitCode      *int       `json:"exit_code,omitempty"`
 	// Signal names the signal that ended the process, when one did.
-	Signal   string     `json:"signal,omitempty"`
+	Signal string `json:"signal,omitempty"`
+	// ExitHint says what probably ended a process that forklab did not
+	// stop itself: a node killed by the kernel ran out of memory.
+	ExitHint string     `json:"exit_hint,omitempty"`
 	ExitedAt *time.Time `json:"exited_at,omitempty"`
 	// Upgrade is the node's phase in the pending upgrade and Halt the plan
 	// it halted on; SwapError says why a swap failed.
@@ -56,8 +63,10 @@ type NodeStatus struct {
 // gone closes once the exit is recorded, when the node no longer reads as
 // running.
 type process struct {
-	pf       pidFile
-	adopted  bool
+	pf      pidFile
+	adopted bool
+	// killed is set once forklab itself sent SIGKILL. The node's mu guards it.
+	killed   bool
 	done     chan struct{}
 	tailDone chan struct{}
 	gone     chan struct{}
@@ -66,6 +75,7 @@ type process struct {
 type exitInfo struct {
 	code   *int
 	signal string
+	hint   string
 	at     time.Time
 }
 
@@ -115,6 +125,7 @@ func (n *node) status() NodeStatus {
 		st.State = StateExited
 		st.ExitCode = e.code
 		st.Signal = e.signal
+		st.ExitHint = e.hint
 		st.ExitedAt = &at
 	}
 	return st
@@ -143,9 +154,10 @@ func (n *node) currentSpec() NodeSpec {
 	return n.spec
 }
 
-// start launches the node. A running node is left as it is. The caller
-// holds ops.
-func (n *node) start() error {
+// start launches the node. A running node is left as it is. procs is how
+// many nodes start together and share the available memory; values below 1
+// mean this node alone. The caller holds ops.
+func (n *node) start(procs int) error {
 	if n.running() != nil {
 		return nil
 	}
@@ -155,6 +167,7 @@ func (n *node) start() error {
 			return fmt.Errorf("start node %d: %w", spec.Index, err)
 		}
 	}
+	spec.memoryLimit = memoryLimit(procs)
 	logEnd := fileSize(spec.LogPath)
 	pf, wait, err := n.rt.start(spec)
 	if err != nil {
@@ -177,6 +190,22 @@ func (n *node) start() error {
 		}
 	})
 	return nil
+}
+
+// memoryLimit is the Go memory limit of one of procs nodes starting
+// together: an equal part of the available memory, since a lab's nodes
+// start together and each replays the genesis. Far from the limit it
+// changes nothing; near it the node collects garbage sooner. A limit in
+// the supervisor's environment is the user's and stays.
+func memoryLimit(procs int) string {
+	if os.Getenv(memory.LimitEnv) != "" {
+		return ""
+	}
+	limit, ok := memory.Limit(max(1, procs))
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("%s=%d", memory.LimitEnv, limit)
 }
 
 // adopt takes over the process recorded in the pid file. One the runtime no
@@ -250,7 +279,17 @@ func (n *node) attach(pf pidFile, adopted bool) *process {
 func (n *node) exited(p *process, e exitInfo) {
 	close(p.done)
 	<-p.tailDone
+	spec := n.currentSpec()
+	// Under cosmovisor, the kernel kills the chain binary and cosmovisor
+	// exits with a non-zero code after logging "Error: signal: killed".
+	killed := e.signal == syscall.SIGKILL.String() ||
+		(spec.Cosmovisor != nil && e.code != nil && *e.code != 0 && cosmovisorKilled(spec.LogPath, p.pf.LogOffset))
 	n.mu.Lock()
+	// SIGKILL that forklab did not send is how the kernel ends a process
+	// when memory runs out, which a node replaying a large genesis does.
+	if killed && !p.killed {
+		e.hint = memory.KilledHint("the run of " + n.spec.Name + " (a first start loads the whole genesis)")
+	}
 	if n.proc == p {
 		n.proc, n.last = nil, &e
 		_ = os.Remove(n.spec.PidPath)
@@ -259,6 +298,8 @@ func (n *node) exited(p *process, e exitInfo) {
 	n.mu.Unlock()
 	close(p.gone)
 	switch {
+	case e.hint != "":
+		n.log.Printf("node %d: %s %s", index, p.pf, e.hint)
 	case e.signal != "":
 		n.log.Printf("node %d: %s ended by signal %s", index, p.pf, e.signal)
 	case e.code != nil:
@@ -280,6 +321,11 @@ func (n *node) signal(sig syscall.Signal, timeout time.Duration) error {
 			<-p.gone
 			return nil
 		}
+	}
+	if sig == syscall.SIGKILL {
+		n.mu.Lock()
+		p.killed = true
+		n.mu.Unlock()
 	}
 	if err := n.rt.signal(n.currentSpec(), p.pf, sig, p.adopted); err != nil {
 		return fmt.Errorf("signal node %d: %w", n.spec.Index, err)
@@ -309,4 +355,28 @@ func fileSize(path string) int64 {
 		return 0
 	}
 	return info.Size()
+}
+
+// cosmovisorKilled reports whether the last non-empty log line written since
+// offset is cosmovisor reporting that its child died from SIGKILL.
+func cosmovisorKilled(path string, offset int64) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || info.Size() <= offset {
+		return false
+	}
+	start := max(offset, info.Size()-4096)
+	data, err := io.ReadAll(io.NewSectionReader(f, start, info.Size()-start))
+	if err != nil {
+		return false
+	}
+	tail := strings.TrimSpace(string(data))
+	if i := strings.LastIndexByte(tail, '\n'); i >= 0 {
+		tail = tail[i+1:]
+	}
+	return strings.TrimSpace(tail) == "Error: signal: killed"
 }

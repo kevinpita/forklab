@@ -119,6 +119,25 @@ func TestRunArgsMountByHostPathAndMapTheUserOnlyOnARootfulEngine(t *testing.T) {
 	}
 }
 
+// A container does not inherit the supervisor's environment, so the Go
+// memory limit is passed in: the one computed for the start, or the user's.
+func TestRunArgsPassTheMemoryLimitIntoTheContainer(t *testing.T) {
+	t.Setenv("GOMEMLIMIT", "")
+	spec := containerSpec("/labs/lab")
+	if line := strings.Join(runArgs(spec, true, "img"), " "); strings.Contains(line, "GOMEMLIMIT") {
+		t.Fatalf("run args set a memory limit nobody asked for:\n%s", line)
+	}
+	spec.memoryLimit = "GOMEMLIMIT=4294967296"
+	if line := strings.Join(runArgs(spec, true, "img"), " "); !strings.Contains(line, "-e GOMEMLIMIT=4294967296") {
+		t.Fatalf("run args lack the computed limit:\n%s", line)
+	}
+	spec.memoryLimit = ""
+	t.Setenv("GOMEMLIMIT", "77MiB")
+	if line := strings.Join(runArgs(spec, true, "img"), " "); !strings.Contains(line, "-e GOMEMLIMIT=77MiB") {
+		t.Fatalf("run args lack the user's limit:\n%s", line)
+	}
+}
+
 func TestDockerRuntimeStartsWatchesAndRemovesAContainer(t *testing.T) {
 	spec := runnable(t.TempDir())
 	if err := os.MkdirAll(spec.Home, 0o755); err != nil {
@@ -693,7 +712,7 @@ func TestSupervisorThatExitsEndsTheWaitOfTheNodesItStarted(t *testing.T) {
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	n := &node{log: log.New(io.Discard, "", 0), stop: stop, wg: &wg, rt: dockerRuntime{}, spec: spec}
-	if err := n.start(); err != nil {
+	if err := n.start(1); err != nil {
 		t.Fatal(err)
 	}
 	close(stop)

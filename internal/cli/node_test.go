@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -180,5 +181,71 @@ func TestNodeCommandsDriveASupervisor(t *testing.T) {
 	code, stdout, _ = run("supervisor", "exit", "--lab", dir, "--json")
 	if code != 3 || !strings.Contains(stdout, `"lab_not_running"`) {
 		t.Errorf("supervisor exit after down: code %d, %s; want 3", code, stdout)
+	}
+}
+
+// The node table has no room for why a node ended; a killed node's hint
+// follows it, and is part of the JSON status.
+func TestNodeListPrintsTheExitHintOfAKilledNode(t *testing.T) {
+	hint := "killed (SIGKILL), probably out of memory during the run of node1: see docs/fork-mode.md#memory"
+	nodes := nodeList{
+		{Index: 0, Name: "node0", State: supervisor.StateRunning, PID: 7},
+		{Index: 1, Name: "node1", State: supervisor.StateExited, Signal: "killed", ExitHint: hint},
+	}
+	var out strings.Builder
+	if err := nodes.WriteHuman(&out); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 4 || lines[3] != "node1: "+hint {
+		t.Fatalf("node list:\n%s\nwant the table, then node1's hint", out.String())
+	}
+	data, err := json.Marshal(nodes)
+	if err != nil || !strings.Contains(string(data), `"exit_hint":"killed (SIGKILL)`) {
+		t.Fatalf("JSON %s (%v) lacks exit_hint", data, err)
+	}
+}
+
+// A node killed by the kernel during lab up must surface its memory exit
+// hint in waitBlocks instead of only reporting "exit killed".
+func TestWaitBlocksIncludesExitHintOfAKilledNode(t *testing.T) {
+	t.Setenv("FORKLAB_TEST_CHILD", "1")
+	t.Setenv("FORKLAB_HOME", filepath.Join(t.TempDir(), "home"))
+
+	dir := t.TempDir()
+	home := filepath.Join(dir, "node0")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "killed-node")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nkill -KILL $$\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	specs := []supervisor.NodeSpec{{
+		Index: 0, Name: "node0", Binary: bin, Args: []string{"start", "--home", home},
+		Home: home, LogPath: filepath.Join(home, "node.log"), PidPath: filepath.Join(home, "node.pid"),
+	}}
+	if err := supervisor.SaveNodes(dir, specs); err != nil {
+		t.Fatal(err)
+	}
+	sup, err := ensureSupervisor(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = sup.Down(3 * time.Second) })
+	if _, err := sup.Start(supervisor.All); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cfg := lab.Config{Name: "oom", Nodes: []lab.Node{{Index: 0, Name: "node0"}}}
+	_, err = waitBlocks(ctx, sup, dir, cfg)
+	if err == nil {
+		t.Fatal("waitBlocks succeeded for a killed node")
+	}
+	for _, want := range []string{"probably out of memory during the run of node0", "docs/fork-mode.md#memory"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("waitBlocks error %q lacks %q", err, want)
+		}
 	}
 }
