@@ -420,6 +420,7 @@ cmd_tui_start() {
 		"PATH=$REPO_ROOT/bin:$PATH"
 		"TERM=xterm-256color"
 		"$FORKLAB_BIN"
+		tui
 	)
 	if [[ ${#extra_args[@]} -gt 0 ]]; then
 		cmd_parts+=("${extra_args[@]}")
@@ -574,8 +575,8 @@ cmd_cleanup() {
 	if [[ -d "$FORKLAB_HOME/labs" ]]; then
 		while IFS= read -r pidfile; do
 			local p
-			p=$(grep -Eo '[0-9]+' "$pidfile" 2>/dev/null | head -n 1 || true)
-			if [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null; then
+			p=$(jq -er '.pid // empty' "$pidfile" 2>/dev/null || grep -Eo '[0-9]+' "$pidfile" 2>/dev/null | head -n 1 || true)
+			if [[ "$p" =~ ^[1-9][0-9]*$ ]] && kill -0 "$p" 2>/dev/null; then
 				kill -TERM "$p" 2>/dev/null || true
 				sleep 0.2
 				kill -KILL "$p" 2>/dev/null || true
