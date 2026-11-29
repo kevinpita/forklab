@@ -26,15 +26,18 @@ import (
 // that every node replays; it is what a Fork without a Method used.
 // ForkInPlace has the chain binary rewrite the snapshot's databases.
 const (
-	ForkExport  = "export"
-	ForkInPlace = "in-place"
+	ForkExport    = "export"
+	ForkInPlace   = "in-place"
+	ForkRehearsal = "rehearsal"
 )
 
 // ErrNoReplay means the lab has no genesis its nodes could replay.
 var ErrNoReplay = errors.New("the lab was forked in place and has no genesis to replay: delete it and create it again")
 
 // InPlace reports whether the lab was forked in place.
-func (c Config) InPlace() bool { return c.Fork != nil && c.Fork.Method == ForkInPlace }
+func (c Config) InPlace() bool {
+	return c.Fork != nil && (c.Fork.Method == ForkInPlace || c.Fork.Method == ForkRehearsal)
+}
 
 // CheckInPlace says why a lab of this shape cannot be forked in place with
 // profile p, or returns nil.

@@ -92,6 +92,11 @@ let the user choose the method. An in-place fork has `fork.method` set to
 `in-place` in `lab show --json`, one validator with nearly all the voting
 power, and no `lab reset`.
 
+For a four-validator XRPL EVM testnet fork, use the
+[rehearsal method](fork-mode.md#xrpl-evm-testnet-rehearsal). Ask the
+[fork planning questions](../.agents/skills/forklab/SKILL.md#operate-forklab)
+before choosing the source height, first local block time, or clock rate.
+
 A lab created with `--runtime docker` runs each node in a container named
 `forklab-<lab>-node<i>` instead of a host process. Its nodes have a
 `container` and no `pid` in `node list --json`, and `runtime` in

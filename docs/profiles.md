@@ -1,8 +1,8 @@
 # Profiles
 
-A profile is a YAML file that describes one chain. Chain differences live in
-profiles, so the forklab core has no chain specific code. forklab rejects
-unknown fields.
+A profile describes the binary, network, and genesis settings for one chain.
+forklab rejects unknown fields. The [XRPL EVM rehearsal](fork-mode.md#xrpl-evm-testnet-rehearsal)
+also requires a companion built for that chain's database format.
 
 ```sh
 forklab profile list
@@ -27,9 +27,9 @@ built-in profile saves a user copy.
 
 - `simd` is the Cosmos SDK example chain. It builds cosmos-sdk v0.53.8 from
   source (see [Binary sources](#binary-sources)).
-- `xrplevm` is XRPL EVM, binary `exrpd`. It downloads the 11.1.1 and 11.2.0
-  release binaries, forks from the `polkachu` snapshot, and keeps the mainnet
-  chain id `xrplevm_1440000-1`. It declares [`in_place`](#in_place).
+- `xrplevm` downloads official `exrpd` releases. Its `polkachu` snapshot
+  and default chain ID `xrplevm_1440000-1` are for mainnet. For a testnet
+  rehearsal, supply a testnet snapshot. See also [`in_place`](#in_place).
 
 Both set a 30s voting period and a 20s expedited voting period. Run
 `forklab profile show <name>` to read one in full.

@@ -24,6 +24,10 @@ devenv shell -- just check
 just run lab list
 ```
 
+Build the optional XRPL EVM in-place fork helper with `just build-rehearsal`.
+It writes `bin/forklab-rehearsal` beside `bin/forklab` and uses its own Go
+module in `tools/rehearsal`. The stock CLI does not depend on that module.
+
 | Recipe | What it does |
 |--------|--------------|
 | `just build` | Build `bin/forklab` with the version from `git describe` |

@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+import argparse
+import base64
+from contextlib import contextmanager
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import secrets
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import urlopen
+
+
+HERE = Path(__file__).resolve().parent
+HARNESS = HERE / "verify-forklab"
+LAB = "xrpl-rehearsal"
+CHAIN = "xrplevm_1449000-1"
+VERSION = "11.3.0"
+SNAPSHOT_HEIGHT = 9556515
+TARGET = 9556519
+FIRST = TARGET + 2
+START = "2026-11-16T08:35:00Z"
+RATE = 8
+CANONICAL_APP_HASH = "e9d242a47f8fe677585e831741b0e3d269615b8be26cacec1d6067419a1569f7"
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def write_json(file, data):
+    file.write_text(json.dumps(data, indent=2) + "\n")
+
+
+def timestamp(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+
+
+def result(data, source):
+    require(not data.get("error") and "result" in data, f"{source}: {data}")
+    return data["result"]
+
+
+def archive_requests():
+    yield "/status", "status.json"
+    for height in range(SNAPSHOT_HEIGHT + 1, TARGET + 2):
+        yield f"/block?height={height}", f"b-{height}.json"
+        yield f"/commit?height={height}", f"c-{height}.json"
+
+
+def archive(args, evidence):
+    dest = evidence / "archive"
+    dest.mkdir()
+    responses = {}
+    cache = args.archive_cache
+    origins = {}
+    for route, name in archive_requests():
+        if cache and (cache / name).is_file():
+            raw = (cache / name).read_bytes()
+            origins[name] = str(cache / name)
+        else:
+            require(args.archive_rpc, f"{name} is missing; supply --archive-rpc or a complete --archive-cache")
+            url = args.archive_rpc.rstrip("/") + route
+            with urlopen(url, timeout=20) as response:
+                raw = response.read()
+            origins[name] = url
+        (dest / name).write_bytes(raw)
+        responses[name] = result(json.loads(raw), origins[name])
+    write_json(evidence / "archive-origins.json", origins)
+
+    status = responses["status.json"]
+    require(status["node_info"]["network"] == CHAIN and
+            int(status["sync_info"]["earliest_block_height"]) <= SNAPSHOT_HEIGHT + 1 and
+            int(status["sync_info"]["latest_block_height"]) > TARGET,
+            "archive status does not cover the required chain and heights")
+    previous = None
+    for height in range(SNAPSHOT_HEIGHT + 1, TARGET + 2):
+        block = responses[f"b-{height}.json"]
+        signed = responses[f"c-{height}.json"]["signed_header"]
+        h = block["block"]["header"]
+        require(h["chain_id"] == CHAIN and int(h["height"]) == height and h == signed["header"] and
+                block["block_id"] == signed["commit"]["block_id"] and signed["commit"]["signatures"] and
+                (previous is None or h["last_block_id"] == previous),
+                f"archive block/commit mismatch at {height}")
+        previous = block["block_id"]
+    observed = h["app_hash"].lower()
+    require(observed == CANONICAL_APP_HASH, f"wrong canonical H{TARGET} app hash: {observed}")
+    return dest
+
+
+def serve_archive(cache):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            route = urlsplit(self.path)
+            height = parse_qs(route.query).get("height", [None])
+            if route.path == "/status" and not route.query:
+                name = "status.json"
+            elif route.path in ("/block", "/commit") and len(height) == 1 and height[0] and height[0].isdecimal():
+                name = f"{route.path[1]}-{height[0]}.json"
+            else:
+                self.send_error(404)
+                return
+            try:
+                data = (cache / name).read_bytes()
+            except FileNotFoundError:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        print(server.server_port, flush=True)
+        server.serve_forever()
+
+
+class Run:
+    def __init__(self, args, evidence):
+        self.args = args
+        self.id = "xrpl4-" + secrets.token_hex(4)
+        self.evidence = evidence
+
+    def record(self, name, argv):
+        with (self.evidence / f"{name}.stderr").open("wb") as err:
+            proc = subprocess.run(argv, stdout=subprocess.PIPE, stderr=err)
+        (self.evidence / f"{name}.json").write_bytes(proc.stdout)
+        proc.check_returncode()
+        return json.loads(proc.stdout)
+
+    @contextmanager
+    def isolated(self):
+        launch = self.record("launch", [HARNESS, "launch", "--run-id", self.id, "--evidence", self.evidence,
+                                        "--profile", "xrplevm", "--version", VERSION, "--bin-path", self.args.exrpd,
+                                        "--no-build", "--no-lab"])
+        try:
+            doctor = self.record("doctor", [HARNESS, "doctor", "--run", self.id])
+            require(doctor["ok"] and doctor["loopback_ok"] and doctor["home_isolated"] and
+                    not doctor["host_net"] and not doctor["lab"] and doctor["netns_pid"] == launch["netns_pid"],
+                    f"unhealthy or unexpected environment: {doctor}")
+            self.netns = doctor["netns_pid"]
+            self.labdir = Path(doctor["forklab_home"]) / "labs" / LAB
+            self.helper = Path(launch["forklab_bin"]).with_name("forklab-rehearsal")
+            self.ns = ["nsenter", "--preserve-credentials", "-U", "-n", "-t", str(self.netns)]
+            yield
+        finally:
+            try:
+                if hasattr(self, "labdir"):
+                    self.save_logs()
+            finally:
+                self.record("cleanup", [HARNESS, "cleanup", "--run", self.id])
+
+    def save_logs(self):
+        self.save_log(self.labdir.with_name(LAB + ".partial") / "create.log", "create.log")
+        for path in self.labdir.glob("node*/node.log"):
+            self.save_log(path, f"{path.parent.name}.log")
+        self.save_log(self.labdir / "supervisor.log", "supervisor.log")
+
+    def save_log(self, path, name):
+        if path.is_file():
+            with path.open("rb") as src:
+                src.seek(max(0, path.stat().st_size - 128 * 1024))
+                (self.evidence / name).write_bytes(src.read())
+
+    @contextmanager
+    def loopback_archive(self, cache):
+        with (self.evidence / "archive-requests.log").open("wb") as access_log:
+            with subprocess.Popen([*self.ns, sys.executable, __file__, "--serve-cache", cache],
+                                  stdout=subprocess.PIPE, stderr=access_log, text=True) as proc:
+                try:
+                    port = int(proc.stdout.readline())
+                    yield f"http://127.0.0.1:{port}"
+                finally:
+                    proc.terminate()
+                    proc.wait(timeout=5)
+
+    def cli(self, step, *args):
+        print(step, flush=True)
+        subprocess.run([HARNESS, "cli", "--run", self.id, "--capture", step, "--", *args, "--json"],
+                       stdout=subprocess.DEVNULL, check=True)
+        data = json.loads((self.evidence / f"{step}.stdout").read_bytes())
+        require(data["ok"], f"{step}: {data}")
+        return data["data"]
+
+    def get(self, port, path, save_as=None, *headers):
+        argv = [*self.ns, "curl", "-fsS", "--noproxy", "*", "--max-time", "3"]
+        for header in headers:
+            argv += ["-H", header]
+        raw = subprocess.check_output([*argv, f"http://127.0.0.1:{port}/{path}"], stderr=subprocess.PIPE)
+        if save_as:
+            (self.evidence / f"{save_as}.json").write_bytes(raw)
+        return json.loads(raw)
+
+    def rpc(self, node, path, save_as=None):
+        return result(self.get(self.ports[node], path, save_as), path)
+
+    def block(self, height, node=0, save_as=None):
+        return self.rpc(node, f"block?height={height}", save_as)
+
+    def latest(self, node=0):
+        info = self.rpc(node, "abci_info")["response"]
+        return int(info["last_block_height"])
+
+    @staticmethod
+    def wait_for(read, accept, description):
+        deadline = time.monotonic() + 60
+        last = None
+        while time.monotonic() < deadline:
+            try:
+                last = read()
+                if accept(last):
+                    return last
+            except (subprocess.CalledProcessError, FileNotFoundError) as e:
+                last = e
+            time.sleep(0.07)
+        raise RuntimeError(f"timed out waiting for {description}: {last}")
+
+    def wait_height(self, minimum):
+        return self.wait_for(self.latest, lambda h: h >= minimum, f"committed height {minimum}")
+
+    def peer_header(self, height, step):
+        self.wait_for(lambda: min(self.latest(n) for n in range(4)),
+                      lambda h: h >= height, f"four commits through {height}")
+        blocks = [self.block(height, node, f"{step}-node{node}") for node in range(4)]
+        ids = {b["block_id"]["hash"] for b in blocks}
+        require(len(ids) == 1, f"four nodes disagree at {height}: {ids}")
+        return blocks[0]["block"]["header"]
+
+    def evm_timestamp(self, height, header, step):
+        call = base64.b64encode(b'{"data":"0x4260005260206000f3","gas":"0x30d40"}').decode()
+        proposer = base64.b64encode(bytes.fromhex(header["proposer_address"])).decode()
+        query = urlencode({"args": call, "chain_id": 1449000, "gas_cap": 200000, "proposer_address": proposer})
+        res = self.get(self.api_port, "cosmos/evm/vm/v1/eth_call?" + query, step, f"x-cosmos-block-height: {height}")
+        require(not res.get("vm_error"), f"EVM TIMESTAMP at {height}: {res}")
+        evm = int.from_bytes(base64.b64decode(res["ret"], validate=True), "big")
+        require(evm == int(timestamp(header["time"])), f"EVM TIMESTAMP {evm} at {height} != {header['time']}")
+        return evm
+
+    def signer_pids(self):
+        expected = [os.fsencode(self.helper), b"serve", os.fsencode(self.labdir)]
+        ns = Path(f"/proc/{self.netns}/ns/net").stat().st_ino
+        pids = []
+        for proc in Path("/proc").iterdir():
+            if not proc.name.isdecimal():
+                continue
+            try:
+                argv = (proc / "cmdline").read_bytes().rstrip(b"\0").split(b"\0")
+                if argv == expected and (proc / "ns/net").stat().st_ino == ns:
+                    pids.append(int(proc.name))
+            except OSError:
+                continue
+        return pids
+
+    def prove_restart(self):
+        before_nodes = self.cli("node-list-before-signer-restart", "node", "list", "--lab", LAB)
+        old, = self.wait_for(self.signer_pids, lambda p: len(p) == 1, "one signer in this lab's namespace")
+        height = self.latest()
+        before = self.block(height, save_as="before-signer-restart")["block"]["header"]
+        t = time.monotonic()
+        fd = os.pidfd_open(old)
+        try:
+            require(self.signer_pids() == [old], f"signer PID changed before sending SIGKILL: {old}")
+            signal.pidfd_send_signal(fd, signal.SIGKILL)
+            write_json(self.evidence / "signer-kill.json", {"pid": old, "signal": "SIGKILL",
+                       "namespace_holder_pid": self.netns, "lab": str(self.labdir)})
+        finally:
+            os.close(fd)
+        new, = self.wait_for(self.signer_pids, lambda p: len(p) == 1 and p != [old], "replacement signer")
+        self.wait_height(height + 4)
+        after = self.peer_header(height + 3, "after-signer-restart")
+        delta = timestamp(after["time"]) - timestamp(before["time"])
+        wall = time.monotonic() - t
+        require(0 < delta <= RATE * (wall + 2), f"signer restart moved clock by {delta}s over {wall}s wall")
+        after_nodes = self.cli("node-list-after-signer-restart", "node", "list", "--lab", LAB)
+        require({n["name"]: n["pid"] for n in before_nodes} == {n["name"]: n["pid"] for n in after_nodes},
+                "signer replacement required restarting validators")
+        write_json(self.evidence / "signer-restart.json", {"killed_pid": old, "replacement_pid": new,
+                   "before": before["time"], "after": after["time"], "chain_seconds": delta, "wall_seconds": wall})
+
+    def prove_clock(self):
+        self.wait_height(FIRST + 1)
+        first = self.peer_header(FIRST, "first-local-block")
+        require(int(first["height"]) == FIRST and first["chain_id"] == CHAIN and first["time"] == START,
+                f"wrong first local header: {first}")
+        self.evm_timestamp(FIRST, first, "first-evm-timestamp")
+
+        a = self.wait_height(max(FIRST + 4, self.latest() + 1))
+        t = time.monotonic()
+        b = self.wait_height(a + 16)
+        wall = time.monotonic() - t
+        left = self.block(a, save_as="clock-window-start")["block"]["header"]
+        right = self.block(b, save_as="clock-window-end")["block"]["header"]
+        delta = timestamp(right["time"]) - timestamp(left["time"])
+        left_evm = self.evm_timestamp(a, left, "clock-window-start-evm")
+        right_evm = self.evm_timestamp(b, right, "clock-window-end-evm")
+        require(0.8 * RATE < delta / wall < 1.2 * RATE and
+                0.8 * RATE < (right_evm - left_evm) / wall < 1.2 * RATE,
+                f"expected {RATE}x, observed {delta / wall:.2f}x Comet and {(right_evm - left_evm) / wall:.2f}x EVM")
+        write_json(self.evidence / "clock-rate.json", {"start_height": a, "end_height": b,
+                   "chain_seconds": delta, "evm_seconds": right_evm - left_evm, "wall_seconds": wall,
+                   "block_time_rate": delta / wall, "evm_time_rate": (right_evm - left_evm) / wall})
+
+        validators = self.rpc(0, f"validators?height={b}", "validators")["validators"]
+        powers = {v["address"]: int(v["voting_power"]) for v in validators}
+        addresses = {self.rpc(n, "status", f"comet-status-node{n}")["validator_info"]["address"] for n in range(4)}
+        require(len(validators) == len(addresses) == 4 and addresses == powers.keys() and
+                len(set(powers.values())) == 1 and min(powers.values()) > 0,
+                f"expected four equal local validators: {powers}, local identities: {addresses}")
+        self.wait_height(b + 1)
+        signers = set()
+        for h in range(a, b + 1):
+            signatures = self.rpc(0, f"commit?height={h}", f"commit-{h}")["signed_header"]["commit"]["signatures"]
+            signers.update(s["validator_address"] for s in signatures if int(s["block_id_flag"]) == 2 and s["signature"])
+            if signers == addresses:
+                break
+        require(signers == addresses, f"commit votes did not identify all four validators: {signers}")
+
+    def prove_checkpoint(self):
+        prefix = self.latest()
+        prefix_hash = self.block(prefix, save_as="checkpoint-prefix")["block_id"]["hash"]
+        self.cli("checkpoint-down", "lab", "down", LAB)
+        checkpoint = self.cli("checkpoint-save", "lab", "checkpoint", "save", LAB, "branch")
+        listed = self.cli("checkpoint-list", "lab", "checkpoint", "list", LAB)
+        h = checkpoint["height"]
+        require(h >= prefix and any(c["name"] == "branch" and c["height"] == h for c in listed),
+                f"invalid checkpoint for prefix {prefix}: {checkpoint}")
+        self.cli("checkpoint-advance-up", "lab", "up", LAB)
+        self.wait_height(h + 13)
+        a_start = self.block(h + 1, save_as="checkpoint-advance-first")["block"]["header"]
+        a_end = self.block(h + 12, save_as="checkpoint-advance-tip")
+        self.cli("checkpoint-advance-down", "lab", "down", LAB)
+        restored = self.cli("checkpoint-restore", "lab", "checkpoint", "restore", LAB, "branch")
+        require(restored["height"] == h and restored["chain_state_sha256"] == checkpoint["chain_state_sha256"],
+                f"restore did not return the saved checkpoint: {restored}")
+        t = time.monotonic()
+        self.cli("checkpoint-restored-up", "lab", "up", LAB)
+        self.wait_height(h + 13)
+        wall = time.monotonic() - t
+        b_start = self.peer_header(h + 1, "checkpoint-restored-first")
+        b_end = self.block(h + 12, save_as="checkpoint-restored-tip")
+        a_tip, b_tip = (b["block"]["header"]["time"] for b in (a_end, b_end))
+        require(self.block(prefix, save_as="checkpoint-restored-prefix")["block_id"]["hash"] == prefix_hash,
+                f"restored branch lost its committed prefix at {prefix}")
+        require(a_start["time"] == b_start["time"] and timestamp(b_start["time"]) < timestamp(a_tip),
+                f"restored clock did not return to captured time: {a_start['time']} != {b_start['time']}")
+        require(a_tip != b_tip and a_end["block_id"]["hash"] != b_end["block_id"]["hash"],
+                f"restore replayed the discarded branch clock/block at {h + 12}")
+        require(0 < timestamp(b_tip) - timestamp(b_start["time"]) <= RATE * (wall + 2),
+                f"restored branch advanced outside live clock bounds: {b_start['time']} -> {b_tip} in {wall}s wall")
+        self.evm_timestamp(h + 12, b_end["block"]["header"], "checkpoint-restored-evm")
+        write_json(self.evidence / "checkpoint-branches.json", {"checkpoint_height": h, "prefix_hash": prefix_hash,
+                   "resumed_first_time": b_start["time"], "advanced_tip_time": a_tip, "restored_tip_time": b_tip,
+                   "restored_wall_seconds": wall})
+
+    def prove(self, cache):
+        with self.loopback_archive(cache) as rpc:
+            self.cli("create", "lab", "create", LAB, "--profile", "xrplevm", "--version", VERSION,
+                     "--chain-id", CHAIN, "--fork", self.args.snapshot, "--fork-method", "rehearsal",
+                     "--fork-rpc", rpc, "--fork-height", str(TARGET), "--validators", "4",
+                     "--start-time", START, "--clock-rate", str(RATE))
+        show = self.cli("show", "lab", "show", LAB)
+        fork = show["fork"]
+        require(show["chain_id"] == CHAIN and show["version"] == VERSION and len(show["nodes"]) == 4 and
+                fork["method"] == "rehearsal" and fork["height"] == TARGET and
+                fork["app_hash"].lower() == CANONICAL_APP_HASH and fork["first_time"] == START and
+                fork["clock_rate"] == RATE, f"wrong XRPL rehearsal configuration: {fork}")
+        ports = [{p["key"]: p["port"] for p in n["ports"]} for n in show["nodes"]]
+        self.ports = [p["rpc.laddr"] for p in ports]
+        self.api_port = ports[0]["api.address"]
+        self.cli("up", "lab", "up", LAB)
+        status = self.cli("status", "status", "--lab", LAB)
+        require(len(status["nodes"]) == 4 and all(n["up"] for n in status["nodes"]), f"four nodes did not come up: {status}")
+        self.prove_clock()
+        self.prove_restart()
+        self.prove_checkpoint()
+        self.cli("down-final", "lab", "down", LAB)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Verify the XRPL EVM historical equal-four rehearsal in a disposable netns")
+    parser.add_argument("--snapshot", required=True, type=Path, help=f"local XRPL EVM testnet snapshot at height {SNAPSHOT_HEIGHT}")
+    parser.add_argument("--exrpd", required=True, type=Path, help=f"official exrpd {VERSION} binary")
+    parser.add_argument("--archive-rpc", help="Comet archive RPC base URL (GET only, outside the netns)")
+    parser.add_argument("--archive-cache", type=Path, help="directory of raw status.json, b-HEIGHT.json, and c-HEIGHT.json responses")
+    args = parser.parse_args()
+    args.snapshot = args.snapshot.resolve(strict=True)
+    args.exrpd = args.exrpd.resolve(strict=True)
+    require(args.snapshot.is_file() and os.access(args.exrpd, os.X_OK), "need a snapshot file and executable exrpd")
+    require(args.archive_rpc or args.archive_cache, "supply --archive-rpc or --archive-cache")
+    evidence = Path(tempfile.mkdtemp(prefix="fl-xrpl-ev-", dir="/tmp"))
+    print(f"Evidence: {evidence}", flush=True)
+    run = Run(args, evidence)
+    cache = archive(args, evidence)
+    with run.isolated():
+        run.prove(cache)
+    print(f"XRPL rehearsal verified; evidence: {evidence}")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--serve-cache"]:
+        serve_archive(Path(sys.argv[2]))
+    else:
+        main()

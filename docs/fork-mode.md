@@ -111,6 +111,35 @@ A `GOMEMLIMIT` that you set in the environment of `forklab` wins: forklab
 then sets none. `GOMEMLIMIT=off` disables the limit. The lab's `app.toml`
 and `config.toml` are not changed for this.
 
+## XRPL EVM testnet rehearsal
+
+Use `--fork-method rehearsal` to run the official `exrpd` 11.3.0 with four
+local validators of equal voting power. This method takes an XRPL EVM
+testnet database snapshot, not a genesis export. It runs host processes and
+requires the `forklab-rehearsal` companion beside `forklab`.
+
+```sh
+forklab lab create rehearsal --profile xrplevm --version 11.3.0 \
+  --fork "$SNAPSHOT" --fork-method rehearsal
+```
+
+| Choice | Default | When to change it |
+|---|---|---|
+| Last source block | Snapshot height | To reproduce a later state, set `--fork-height H --fork-rpc URL`. The archive must serve signed history through H+1. Replay keeps the original transactions and timestamps. |
+| First local block time | Two seconds after the last source block | Set `--start-time 2026-11-16T08:35:00Z` to test a deadline. The time must be later than the private handoff at source time plus one second. |
+| Local clock rate | `--clock-rate 8` | Use 8x to shorten waits for contract deadlines or voting periods. Use `--clock-rate 1` when comparing elapsed chain time with elapsed real time. Neither setting speeds up transaction execution or external services. |
+
+For a source height H, H+1 is a private handoff, not a testnet block.
+The four validators produce their first block at H+2. `lab show --json`
+records the last source height and its application hash. Use
+`lab pause <lab> --height N` to inspect a later **local** block. This
+does not reproduce testnet transactions after H.
+
+The local keys sign consensus votes. They do not control the original
+operator accounts or supply funds to a new `gov` account. To repeat a run,
+save a stopped-lab checkpoint. Restore it to rewind the four validators
+and their clock together. `lab reset` cannot replay this fork from genesis.
+
 ## Fork in place
 
 The method above exports the whole state to a genesis file that every node

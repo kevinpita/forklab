@@ -19,6 +19,7 @@ upgrade_name: "v{version}"
 binaries:
   "11.1.1": { url: "https://github.com/xrplevm/node/releases/download/v{version}/node_{version}_{Os}_{arch}.tar.gz" }
   "11.2.0": { url: "https://github.com/xrplevm/node/releases/download/v{version}/node_{version}_{Os}_{arch}.tar.gz" }
+  "11.3.0": { url: "https://github.com/xrplevm/node/releases/download/v{version}/node_{version}_{Os}_{arch}.tar.gz" }
 snapshots:
   polkachu: "https://polkachu.com/tendermint_snapshots/xrp"
 patches_file: builtin:xrplevm.yaml

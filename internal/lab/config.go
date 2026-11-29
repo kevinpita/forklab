@@ -32,6 +32,7 @@ type nodeSettings struct {
 	// keyring backend in client.toml, for someone who runs the chain binary
 	// by hand in a node's container.
 	clientChain string
+	rehearsal   bool
 }
 
 // configure edits config.toml and app.toml in home and returns the ports it
@@ -78,6 +79,11 @@ func configure(home string, s nodeSettings) ([]Port, error) {
 		{"config.toml", cfg.setString("consensus.timeout_commit", s.blockTime.String())},
 		{"app.toml", app.set("api.enable", "true")},
 		{"app.toml", app.setString("minimum-gas-prices", "0"+s.feeDenom)},
+	}
+	if s.rehearsal {
+		if err := errors.Join(cfg.setString("p2p.seeds", ""), cfg.set("p2p.pex", "false")); err != nil {
+			return nil, fmt.Errorf("config.toml: %w", err)
+		}
 	}
 	if client, ok := docs["client.toml"]; ok {
 		if err := client.setString("node", fmt.Sprintf("tcp://localhost:%d", portIn(s.ports, "rpc.laddr"))); err != nil {

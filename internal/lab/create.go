@@ -71,7 +71,8 @@ type ForkInput struct {
 	// the profile's in_place command rewrites the snapshot instead. It
 	// fetches the snapshot and extracts its data into the node home, and
 	// returns the archive.
-	InPlace func(ctx context.Context, home string) (archive string, err error)
+	InPlace   func(ctx context.Context, home string) (archive string, err error)
+	Rehearsal *RehearsalInput
 }
 
 // Genesis amounts. The stake gives every validator real voting power for a
@@ -111,9 +112,29 @@ func (l Labs) Create(ctx context.Context, in CreateInput) (Config, string, error
 		return Config{}, "", fmt.Errorf("lab %s: need at least one validator", in.Name)
 	}
 	inPlace := in.Fork != nil && in.Fork.InPlace != nil
-	if inPlace {
-		if err := CheckInPlace(in.Profile.Profile, in.Validators, in.Runtime); err != nil {
-			return Config{}, "", fmt.Errorf("lab %s: %w", in.Name, err)
+	rehearsal := in.Fork != nil && in.Fork.Rehearsal != nil
+	if in.Binary == nil {
+		return Config{}, "", fmt.Errorf("lab %s: binary resolver is required", in.Name)
+	}
+	if in.Fork != nil {
+		if inPlace && in.Fork.Export != nil || rehearsal && (!inPlace || in.Fork.Export != nil) || !inPlace && in.Fork.Export == nil {
+			return Config{}, "", fmt.Errorf("lab %s: fork requires exactly one snapshot method", in.Name)
+		}
+		if rehearsal {
+			if err := CheckRehearsal(in.Profile.Profile, in.Version, in.ChainID, in.Validators, in.Runtime); err != nil {
+				return Config{}, "", fmt.Errorf("lab %s: %w", in.Name, err)
+			}
+			r := in.Fork.Rehearsal
+			if r.Height < 0 || r.Height > 0 && r.RPC == "" || r.Rate < 1 || r.Rate > 1000 {
+				return Config{}, "", fmt.Errorf("lab %s: rehearsal requires a nonnegative fork height, a source RPC when height is set, and a clock rate from 1 to 1000", in.Name)
+			}
+			if in.Cosmovisor != nil || in.CosmovisorDownload {
+				return Config{}, "", fmt.Errorf("lab %s: rehearsal does not support cosmovisor", in.Name)
+			}
+		} else if inPlace {
+			if err := CheckInPlace(in.Profile.Profile, in.Validators, in.Runtime); err != nil {
+				return Config{}, "", fmt.Errorf("lab %s: %w", in.Name, err)
+			}
 		}
 	}
 	// A port that is taken already fails here, before the expensive steps.
@@ -396,9 +417,14 @@ func (b *builder) build() (Config, error) {
 		c.Fork = &b.exported.info
 	}
 	inPlace := b.in.Fork != nil && b.in.Fork.InPlace != nil
+	rehearsal := b.in.Fork != nil && b.in.Fork.Rehearsal != nil
 	if inPlace {
 		c.Mode = ModeFork
-		c.Fork = &Fork{Source: b.in.Fork.Source, Method: ForkInPlace}
+		method := ForkInPlace
+		if rehearsal {
+			method = ForkRehearsal
+		}
+		c.Fork = &Fork{Source: b.in.Fork.Source, Method: method}
 	}
 	b.in.Reporter.Emit("lab.nodes", "Initializing validators", progress.Started)
 	for i := range b.in.Validators {
@@ -413,7 +439,7 @@ func (b *builder) build() (Config, error) {
 		if c.Mode == ModeFresh {
 			n.Validator = fmt.Sprintf("val%d", i)
 		}
-		if inPlace {
+		if inPlace && !rehearsal {
 			n.Validator = operatorKey(i)
 		}
 		c.Nodes = append(c.Nodes, n)
@@ -424,22 +450,31 @@ func (b *builder) build() (Config, error) {
 	}
 
 	b.in.Reporter.Emit("lab.nodes", "Validators initialized", progress.Completed)
-	b.in.Reporter.Emit("lab.keys", "Creating lab accounts", progress.Started)
-	mnemonics, err := b.addKeys(c.Mode, inPlace)
-	if err != nil {
-		return Config{}, err
+	if rehearsal {
+		if err := os.Mkdir(b.keys(), 0o700); err != nil {
+			return Config{}, err
+		}
+		if err := os.WriteFile(MnemonicsPath(b.partial), []byte("[]\n"), 0o600); err != nil {
+			return Config{}, err
+		}
+	} else {
+		b.in.Reporter.Emit("lab.keys", "Creating lab accounts", progress.Started)
+		mnemonics, err := b.addKeys(c.Mode, inPlace)
+		if err != nil {
+			return Config{}, err
+		}
+		for _, m := range mnemonics {
+			c.Accounts = append(c.Accounts, Account{Name: m.Name, Address: m.Address})
+		}
+		b.in.Reporter.Emit("lab.keys", "Lab accounts created", progress.Completed)
 	}
-	for _, m := range mnemonics {
-		c.Accounts = append(c.Accounts, Account{Name: m.Name, Address: m.Address})
-	}
-
-	b.in.Reporter.Emit("lab.keys", "Lab accounts created", progress.Completed)
 	b.noColor = b.cli.helpHas([]string{"start"}, "--log_no_color")
 	if inPlace {
 		return c, nil
 	}
 	b.in.Reporter.Emit("lab.genesis", "Preparing and validating genesis", progress.Started)
 	var g *genesis.Genesis
+	var err error
 	patches := genesis.JQPatcher(b.p.FreshPatches)
 	if c.Mode == ModeFork {
 		g, err = b.forkGenesis(c)
@@ -477,7 +512,11 @@ func (b *builder) finish(c *Config) error {
 		return err
 	}
 	b.in.Reporter.Emit("lab.config", "Validators configured", progress.Completed)
-	if c.InPlace() {
+	if c.Fork != nil && c.Fork.Method == ForkRehearsal {
+		if err := b.forkRehearsal(c); err != nil {
+			return err
+		}
+	} else if c.InPlace() {
 		if err := b.forkInPlace(c); err != nil {
 			return err
 		}
@@ -742,6 +781,9 @@ func (b *builder) configure(nodes []Node) error {
 	}
 	for i := range nodes {
 		s := nodeSettings{ports: b.ports[i], blockTime: b.p.BlockTime, feeDenom: b.p.FeeDenom, ownClient: b.cosmovisor != nil}
+		if b.in.Fork != nil && b.in.Fork.Rehearsal != nil {
+			s.host, s.rehearsal = "127.0.0.1", true
+		}
 		if b.docker {
 			s.ports, s.host, s.ownClient, s.clientChain = b.inside(), "0.0.0.0", true, b.in.ChainID
 		}

@@ -91,7 +91,10 @@ type Fork struct {
 	Height int64 `yaml:"height" json:"height"`
 	// Method is ForkInPlace for a fork without a genesis export, and
 	// empty for the export method.
-	Method string `yaml:"method,omitempty" json:"method,omitempty"`
+	Method    string    `yaml:"method,omitempty" json:"method,omitempty"`
+	AppHash   string    `yaml:"app_hash,omitempty" json:"app_hash,omitempty"`
+	FirstTime time.Time `yaml:"first_time,omitempty" json:"first_time,omitzero"`
+	ClockRate int       `yaml:"clock_rate,omitempty" json:"clock_rate,omitempty"`
 }
 
 // Node is one validator node. Its home is <lab>/<Name>.

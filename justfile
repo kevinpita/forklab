@@ -8,6 +8,9 @@ default:
 build:
     go build -trimpath -ldflags "{{ldflags}}" -o bin/forklab ./cmd/forklab
 
+build-rehearsal:
+    cd tools/rehearsal && CGO_ENABLED=0 go build -trimpath -o ../../bin/forklab-rehearsal .
+
 run *args: build
     ./bin/forklab {{args}}
 
