@@ -199,10 +199,9 @@ func TestCreateFailsOnABusyPortBeforeResolvingTheBinary(t *testing.T) {
 	}
 }
 
-// createTogether runs fork creates of labs one and two in one home, the
-// way two forklab processes overlap. two starts once one is at its binary,
-// so their port checks do not overlap; one waits there until two is at its
-// binary too, so both have passed the checks before either publishes. A
+// createTogether runs fork creates of labs ports and two in one home.
+// two starts once ports reaches its binary. ports waits there until two
+// reaches its binary, so both pass the port checks before either publishes. A
 // create that fails earlier releases the other all the same.
 func createTogether(t *testing.T, l Labs, offset *int) (map[string]Config, map[string]error) {
 	t.Helper()
@@ -216,7 +215,7 @@ func createTogether(t *testing.T, l Labs, offset *int) (map[string]Config, map[s
 	p := builtinProfile(t, "simd")
 	var mu sync.Mutex
 	configs, errs := map[string]Config{}, map[string]error{}
-	var wg sync.WaitGroup
+	done := make(chan struct{}, 2)
 	// create starts a create that waits at its binary for hold, and
 	// returns a channel closed once it is there or has failed before.
 	create := func(name string, hold <-chan struct{}) <-chan struct{} {
@@ -233,21 +232,29 @@ func createTogether(t *testing.T, l Labs, offset *int) (map[string]Config, map[s
 				return "/snapshots/mainnet.tar.lz4", "../genesis/testdata/simd_export.json", nil
 			}},
 		}
-		wg.Go(func() {
+		go func() {
+			defer func() { done <- struct{}{} }()
 			defer mark()
 			c, _, err := l.Create(context.Background(), in)
 			mu.Lock()
 			defer mu.Unlock()
 			configs[name], errs[name] = c, err
-		})
+		}()
 		return reached
 	}
 	release, open := make(chan struct{}), make(chan struct{})
 	close(open)
-	<-create("one", release)
+	<-create("ports", release)
 	<-create("two", open)
 	close(release)
-	wg.Wait()
+	deadline := time.After(5 * time.Second)
+	for range 2 {
+		select {
+		case <-done:
+		case <-deadline:
+			t.Fatal("concurrent creates of ports and two did not finish")
+		}
+	}
 	return configs, errs
 }
 
@@ -281,8 +288,8 @@ func TestConcurrentCreatesTakeDistinctPortBlocks(t *testing.T) {
 			t.Fatalf("create %s: %v", name, err)
 		}
 	}
-	if configs["one"].PortOffset == configs["two"].PortOffset {
-		t.Errorf("both labs have port offset %d", configs["one"].PortOffset)
+	if configs["ports"].PortOffset == configs["two"].PortOffset {
+		t.Errorf("both labs have port offset %d", configs["ports"].PortOffset)
 	}
 	owners := recordedPorts(t, l)
 	if len(owners) == 0 {
@@ -306,8 +313,8 @@ func TestConcurrentCreatesRefuseOneExplicitOffsetTwice(t *testing.T) {
 	}
 	l := Labs{Dir: t.TempDir()}
 	_, errs := createTogether(t, l, &offset)
-	winner, loser := "one", "two"
-	if errs["one"] != nil {
+	winner, loser := "ports", "two"
+	if errs["ports"] != nil {
 		winner, loser = loser, winner
 	}
 	if errs[winner] != nil {

@@ -206,9 +206,8 @@ func (l Labs) Create(ctx context.Context, in CreateInput) (Config, string, error
 	return c, dir, nil
 }
 
-// portsLock names the file in the labs directory that lockPorts locks. A
-// lab name cannot start with a dot.
-const portsLock = ".ports.lock"
+// The suffix keeps this lock separate from every .<lab>.lock.
+const portsLock = ".ports.flock"
 
 // lockPorts waits for an exclusive flock on path, so that the creates of
 // one home pick their ports and publish one at a time. The file stays:
