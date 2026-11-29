@@ -1,21 +1,29 @@
 package supervisor
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
 
+type readyWriter chan struct{}
+
+func (w readyWriter) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("ready\n")) {
+		w <- struct{}{}
+	}
+	return len(p), nil
+}
+
 func TestRehearsalSignerRestartsAndReleasesLock(t *testing.T) {
 	dir := t.TempDir()
 	helper := filepath.Join(dir, "helper")
-	markers := filepath.Join(dir, "starts")
-	script := "#!/bin/sh\nprintf 'start\\n' >> '" + markers + "'\nprintf 1 >&4\nexec 4>&-\nexec sleep 30\n"
+	script := "#!/bin/sh\nprintf 1 >&4\nexec 4>&-\nprintf 'ready\\n'\nexec sleep 30\n"
 	if err := os.WriteFile(helper, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -24,8 +32,12 @@ func TestRehearsalSignerRestartsAndReleasesLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Signal starts through the helper's stdout pipe, which cmd.Start wires
+	// after os.StartProcess reads lock.Fd(), so closing lock below cannot
+	// race with the restarted signer's start.
+	started := make(readyWriter, 4)
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &rehearsal{helper: helper, dir: dir, lock: lock, log: log.New(io.Discard, "", 0), cancel: cancel, done: make(chan struct{})}
+	r := &rehearsal{helper: helper, dir: dir, lock: lock, log: log.New(started, "", 0), cancel: cancel, done: make(chan struct{})}
 	cmd, err := r.start(ctx)
 	if err != nil {
 		_ = lock.Close()
@@ -33,23 +45,19 @@ func TestRehearsalSignerRestartsAndReleasesLock(t *testing.T) {
 	}
 	go r.watch(ctx, cmd)
 	t.Cleanup(r.close)
-	waitStarts := func(want int) {
+	waitStart := func() {
 		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) {
-			data, _ := os.ReadFile(markers)
-			if strings.Count(string(data), "start\n") >= want {
-				return
-			}
-			time.Sleep(20 * time.Millisecond)
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("signer did not start")
 		}
-		t.Fatalf("signer did not start %d times", want)
 	}
-	waitStarts(1)
+	waitStart()
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	waitStarts(2)
+	waitStart()
 	if err := lock.Close(); err != nil {
 		t.Fatal(err)
 	}
