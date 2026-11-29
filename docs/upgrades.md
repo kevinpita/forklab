@@ -304,7 +304,11 @@ cosmovisor lab the size includes each node's copies of the binaries.
 A restore first copies the checkpoint next to the lab's data, checks the
 copy against `checkpoint.json`, and then swaps it in. `checkpoint.json`
 records which of `nodes.json`, `upgrade.json`, and `pause.json` the save
-copied, with a digest of each. A copy that fails leaves the lab as it was,
+copied, with a digest of each. A separate SHA-256 digest covers the paths,
+file contents, and symbolic link targets in all saved node homes. Save and
+restore each read the full chain state, even on a reflink filesystem.
+Older checkpoints without this digest can still be listed but cannot be
+restored with this version. A copy that fails leaves the lab as it was,
 and so does a checkpoint that has lost or changed one of those files or
 part of its chain state: the restore refuses it with
 `its files are not what checkpoint.json describes`. If the swap itself is

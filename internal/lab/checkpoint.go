@@ -80,7 +80,8 @@ type Checkpoint struct {
 	// by name: nodes.json always, upgrade.json and pause.json when the lab
 	// had them. A restore compares it with what it copied, so a lost or
 	// changed state file is not taken for state the lab never had.
-	StateFiles map[string]string `json:"state_files"`
+	StateFiles       map[string]string `json:"state_files"`
+	ChainStateSHA256 string            `json:"chain_state_sha256,omitempty"`
 }
 
 type CheckpointUpgrade struct {
@@ -320,6 +321,9 @@ func SaveCheckpoint(dir, name string, replace bool) (Checkpoint, error) {
 	if cp.StateFiles, err = stateDigests(partial); err != nil {
 		return Checkpoint{}, err
 	}
+	if cp.ChainStateSHA256, _, err = chainStateDigest(partial, specs); err != nil {
+		return Checkpoint{}, err
+	}
 	data, err := json.MarshalIndent(cp, "", "  ")
 	if err != nil {
 		return Checkpoint{}, err
@@ -416,6 +420,9 @@ func RestoreCheckpoint(dir, name string) (Checkpoint, error) {
 	if err != nil {
 		return Checkpoint{}, err
 	}
+	if cp.ChainStateSHA256 == "" {
+		return Checkpoint{}, fmt.Errorf("checkpoint %s: %w: no chain-state digest in checkpoint.json", name, ErrCheckpointDamaged)
+	}
 	c, err := Load(dir)
 	if err != nil {
 		return Checkpoint{}, err
@@ -483,14 +490,18 @@ func RestoreCheckpoint(dir, name string) (Checkpoint, error) {
 }
 
 // checkStaged fails unless the copy of a checkpoint in stage is what cp
-// describes: each node on its binary at the height it had signed, as many
-// bytes of chain state, the same pending plan, the same pause, and the same
-// state files byte for byte. specs is the staged nodes.json, with as many
-// nodes as cp.
+// describes: each node on its binary at the signed height, the same chain
+// state, pending plan, pause, and top-level state files.
 func checkStaged(stage string, cp Checkpoint, specs []supervisor.NodeSpec) error {
-	var size int64
 	for i, s := range specs {
 		n, home := cp.Nodes[i], filepath.Join(stage, s.Name)
+		info, err := os.Lstat(home)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("staged home of %s is not a directory", s.Name)
+		}
 		height, err := signedHeight(home)
 		if err != nil {
 			return err
@@ -498,15 +509,16 @@ func checkStaged(stage string, cp Checkpoint, specs []supervisor.NodeSpec) error
 		if s.Name != n.Name || s.Binary != n.Binary || height != n.Height {
 			return fmt.Errorf("it holds %s on %s at height %d, not %s on %s at height %d", s.Name, s.Binary, height, n.Name, n.Binary, n.Height)
 		}
-		// A staged home holds nothing that kept names, so every entry counts.
-		_, held, err := homeState(supervisor.NodeSpec{Home: home})
-		if err != nil {
-			return err
-		}
-		size += held
+	}
+	digest, size, err := chainStateDigest(stage, specs)
+	if err != nil {
+		return err
 	}
 	if size != cp.SizeBytes {
 		return fmt.Errorf("it holds %d bytes of chain state, not %d", size, cp.SizeBytes)
+	}
+	if digest != cp.ChainStateSHA256 {
+		return errors.New("its chain state differs from the saved node homes")
 	}
 	plan, pause, err := planAndPause(stage)
 	if err != nil {
@@ -528,6 +540,52 @@ func checkStaged(stage string, cp Checkpoint, specs []supervisor.NodeSpec) error
 		}
 	}
 	return nil
+}
+
+// chainStateDigest hashes the copied homes in nodes.json order. Each record
+// has a type and a NUL-terminated relative path, followed by a fixed-size
+// file hash or a NUL-terminated link target. WalkDir orders entries by name.
+func chainStateDigest(dir string, specs []supervisor.NodeSpec) (string, int64, error) {
+	tree := os.DirFS(dir)
+	h, fileHash := sha256.New(), sha256.New()
+	var digest [sha256.Size]byte
+	var size int64
+	for _, s := range specs {
+		err := fs.WalkDir(tree, s.Name, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			switch {
+			case d.IsDir():
+				_, _ = fmt.Fprintf(h, "d%s\x00", path)
+			case d.Type()&fs.ModeSymlink != 0:
+				target, err := fs.ReadLink(tree, path)
+				if err != nil {
+					return err
+				}
+				_, _ = fmt.Fprintf(h, "l%s\x00%s\x00", path, target)
+			case d.Type().IsRegular():
+				f, err := tree.Open(path)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = f.Close() }()
+				fileHash.Reset()
+				n, err := io.Copy(fileHash, f)
+				if err != nil {
+					return err
+				}
+				size += n
+				_, _ = fmt.Fprintf(h, "f%s\x00", path)
+				_, _ = h.Write(fileHash.Sum(digest[:0]))
+			}
+			return nil
+		})
+		if err != nil {
+			return "", 0, err
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)), size, nil
 }
 
 // stateDigests returns the SHA-256 of each state file in dir, by name. A

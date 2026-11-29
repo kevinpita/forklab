@@ -2,6 +2,7 @@ package lab
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -442,15 +443,16 @@ func TestRestoreNeedsNothingOfTheCheckpointOnceItChangesTheLab(t *testing.T) {
 	checkTree(t, "after restore", labTree(t, dir), saved)
 }
 
-// TestRestoreRefusesACheckpointThatIsNotWhatItsManifestDescribes removes,
-// one at a time, a file of the checkpoint that checkpoint.json accounts
-// for: the restore fails before it touches the lab.
+// Damage a checkpoint entry without changing its manifest. A refused
+// restore must leave the lab unchanged.
 func TestRestoreRefusesACheckpointThatIsNotWhatItsManifestDescribes(t *testing.T) {
-	for _, tc := range []struct{ name, gone, upgrade string }{
-		{name: "nodes.json", gone: "nodes.json"},
-		{name: "chain state of a node", gone: "node1/data/blockstore.db"},
-		{name: "pending plan", gone: "upgrade.json"},
-		{name: "completed upgrade", gone: "upgrade.json", upgrade: `{"completed":{"name":"v1","height":20}}`},
+	for _, tc := range []struct{ name, path, replacement, upgrade string }{
+		{name: "nodes.json", path: "nodes.json"},
+		{name: "chain state of a node", path: "node1/data/blockstore.db"},
+		{name: "same size database edit", path: "node1/data/application.db/000001.log", replacement: "state at 43"},
+		{name: "changed link target", path: "node0/cosmovisor/current", replacement: "->upgrades/v2"},
+		{name: "pending plan", path: "upgrade.json"},
+		{name: "completed upgrade", path: "upgrade.json", upgrade: `{"completed":{"name":"v1","height":20}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, _, v2 := checkpointLab(t)
@@ -461,7 +463,10 @@ func TestRestoreRefusesACheckpointThatIsNotWhatItsManifestDescribes(t *testing.T
 				t.Fatal(err)
 			}
 			runLab(t, dir, v2)
-			if err := os.RemoveAll(filepath.Join(checkpointDir(dir, "pre"), tc.gone)); err != nil {
+			pre := checkpointDir(dir, "pre")
+			if tc.replacement != "" {
+				writeTree(t, pre, map[string]string{tc.path: tc.replacement})
+			} else if err := os.RemoveAll(filepath.Join(pre, tc.path)); err != nil {
 				t.Fatal(err)
 			}
 			before := labTree(t, dir)
@@ -479,6 +484,55 @@ func TestRestoreRefusesACheckpointThatIsNotWhatItsManifestDescribes(t *testing.T
 			_ = lock.Close()
 		})
 	}
+}
+
+func TestCheckpointStagingRequiresDirectoryHomes(t *testing.T) {
+	dir, _, _ := checkpointLab(t)
+	cp, err := SaveCheckpoint(dir, "pre", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := checkpointDir(dir, "pre")
+	specs, err := supervisor.LoadNodes(stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkStaged(stage, cp, specs); err != nil {
+		t.Fatalf("intact directory homes: %v", err)
+	}
+	if err := os.Rename(filepath.Join(stage, "node1"), filepath.Join(stage, "saved-home")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("saved-home", filepath.Join(stage, "node1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkStaged(stage, cp, specs); err == nil {
+		t.Fatal("staging accepted a link in place of a node home")
+	}
+}
+
+func TestCheckpointWithoutChainStateDigestCanBeListedButNotRestored(t *testing.T) {
+	dir, _, v2 := checkpointLab(t)
+	cp, err := SaveCheckpoint(dir, "pre", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp.ChainStateSHA256 = ""
+	data, err := json.Marshal(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, checkpointDir(dir, "pre"), map[string]string{checkpointManifest: string(data)})
+	runLab(t, dir, v2)
+	list, err := Checkpoints(dir)
+	if err != nil || len(list) != 1 || list[0].Name != "pre" {
+		t.Fatalf("list legacy checkpoint: %v, %v", list, err)
+	}
+	before := labTree(t, dir)
+	if _, err := RestoreCheckpoint(dir, "pre"); !errors.Is(err, ErrCheckpointDamaged) {
+		t.Errorf("restore without digest: %v, want ErrCheckpointDamaged", err)
+	}
+	checkTree(t, "after refusal", labTree(t, dir), before)
 }
 
 // TestRestoreHoldsOffASupervisorUntilItEnds starts a supervisor once the
