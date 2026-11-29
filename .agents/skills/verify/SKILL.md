@@ -7,7 +7,7 @@ description: "Drive and verify the real forklab CLI and TUI against isolated loc
 
 `forklab` exposes two coupled surfaces:
 
-- **Primary surface — CLI (`bin/forklab ... --json`):** manages profiles, cached binaries, fresh or forked multi-validator labs, node processes/containers, accounts, governance proposals, software upgrades, runbooks, exact-height pause/resume, raw ABCI store reads, and action logs.
+- **Primary surface — CLI (`bin/forklab ... --json`):** manages profiles, cached binaries, fresh or forked multi-validator labs, lab checkpoints, node processes/containers, accounts, governance proposals, software upgrades, runbooks, exact-height pause/resume, raw ABCI store reads, and action logs.
 - **Secondary surface — TUI (`bin/forklab` / `bin/forklab tui`):** keyboard-driven Bubble Tea terminal UI with 8 numbered panels (`Nodes`, `Consensus`, `Proposals`, `Upgrades`, `Accounts`, `Labs`, `Profiles`, `Binaries`), first-run wizard, forms, command palette (`Ctrl+K`), command preview (`c`), proposal editor, and runbook builder (`Ctrl+E`). Every TUI action runs a `forklab ... --json` command underneath.
 
 Read [the feature map](./features/README.md) before driving a feature. Use [`.agents/skills/verify/scripts/verify-forklab`](./scripts/verify-forklab) for every lifecycle, CLI, TUI, and cleanup step.
@@ -34,7 +34,7 @@ Pass `--no-lab` when verifying clean-slate journeys such as the TUI first-run wi
 **Isolation rules:**
 
 - **Host-runtime labs:** fully isolated side by side. Multiple verification runs can run concurrently without touching `~/.forklab`, `~/.config/forklab`, or host ports.
-- **Docker-runtime labs (`--runtime docker`):** containers publish ports on host `127.0.0.1` (auto-picking the first free 1000-port block from `26656+`) and use shared host Docker container/network names (`forklab-<lab>-node<i>`, `forklab-<lab>`). They **cannot** run inside `unshare -rn` and cannot share a lab name with an existing Docker container or network on the host. Use a unique lab name and confirm no conflicting `forklab-<lab>-*` container exists before driving a Docker lab.
+- **Docker-runtime labs (`--runtime docker`):** containers publish ports on host `127.0.0.1` (auto-picking the first free 1000-port block from `26656+`) and use shared host Docker container/network names (`forklab-<lab>-node<i>`, `forklab-<lab>`). They **cannot** run inside `unshare -rn` and cannot share a lab name with an existing Docker container or network on the host. `verify-forklab cli` and `tui-start` always enter the run's private namespace, so the harness cannot drive a Docker-runtime lab: report Docker paths as unreachable with that prerequisite. Outside the harness, use a unique lab name and confirm no conflicting `forklab-<lab>-*` container exists before driving a Docker lab.
 
 ## Doctor
 
@@ -49,7 +49,7 @@ Run the read-only health check before driving any feature and whenever anything 
 - `bin/forklab` exists and `version --json` matches the revision recorded at `launch`.
 - The private network namespace holder PID is alive and `127.0.0.1` is up inside it.
 - `FORKLAB_HOME` and `FORKLAB_CONFIG_DIR` resolve inside `/tmp/fl-v-<run-id>`, never `~/.forklab` or `~/.config/forklab`.
-- When a seeded lab is configured, `status --lab <lab> --json` confirms all validators report `up: true` and `height >= 1`.
+- When a seeded lab is configured, `status --lab <lab> --json` confirms all validators report `up: true` and `height >= 1`. A recipe that brings the seeded lab down on purpose (for example offline upgrade recovery) makes `doctor` report `ok: false` with `status --lab <lab> failed` until the lab is up again.
 
 If `doctor` exits non-zero, stop driving, inspect its JSON report, and fix or relaunch instead of guessing.
 
@@ -81,6 +81,8 @@ Drive the real TUI inside an isolated `tmux` server (`-L fl-v-<run-id>`, fixed `
 ```
 
 Prefer stable panel titles (`Nodes`, `Consensus`, `Proposals`, `Upgrades`, `Accounts`, `Labs`, `Profiles`, `Binaries`), form titles (`Schedule upgrade`, `Send tokens`, `New proposal`, `Runbook builder`, `Pause at exact height`), and explicit keybindings (`1`-`8`, `C-k`, `C-e`, `c`, `?`, `q`) over positional guesses or blind sleeps. Always wait for observable text with `tui-wait`.
+
+`tui-keys` takes tmux key names. The escape key is `Escape`: tmux does not know `Esc` and types it as the letters `E`, `s`, `c`, which trigger TUI bindings instead of closing the overlay.
 
 ## Evidence
 
@@ -126,7 +128,7 @@ All verification primitives live in one executable script:
 | `cli --run <id> [--capture <relpath>] -- <forklab args...>` | Run `bin/forklab` inside the run's isolated env and netns, optionally recording `.stdout`, `.stderr`, and `.meta.json` in `$EVIDENCE_DIR` |
 | `tui-start --run <id> [--cols 140] [--rows 40] [-- <extra tui args>]` | Start `bin/forklab tui` inside an isolated `tmux` session attached to the run's netns |
 | `tui-wait --run <id> --text <substr> [--timeout 15]` | Poll `tmux capture-pane` until `<substr>` appears |
-| `tui-keys --run <id> [--delay 0.12] <key...>` | Send tmux key names (`1`, `C-k`, `C-e`, `Tab`, `Enter`, `Esc`, `q`) |
+| `tui-keys --run <id> [--delay 0.12] <key...>` | Send tmux key names (`1`, `C-k`, `C-e`, `Tab`, `Enter`, `Escape`, `q`) |
 | `tui-text --run <id> <literal>` | Send literal text to the active TUI input |
 | `tui-capture --run <id> --out <relpath>` | Save current pane screen to `$EVIDENCE_DIR/<relpath>` |
 | `tui-stop --run <id>` | Gracefully quit and destroy only this run's `tmux` server |

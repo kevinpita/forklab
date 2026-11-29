@@ -40,8 +40,9 @@ Keep implementation details out of the map. Name only user paths, stable handles
 
 ## Features
 
-- [Lab lifecycle](./lab-lifecycle.md) covers creating, starting, inspecting, resetting, stopping, deleting labs, the action log, and the TUI `Labs` panel.
+- [Lab lifecycle](./lab-lifecycle.md) covers creating, starting, inspecting, checkpointing, resetting, stopping, deleting labs, running several labs, the action log, the first-run wizard, and the TUI `Labs` panel.
 - [Node control and consensus](./node-control.md) covers listing, stopping, killing, starting, restarting validators, reading logs, and observing live consensus from CLI and TUI.
 - [Governance and accounts](./governance-accounts.md) covers balances, token transfers, proposal templates/drafts/exports, voting, tally verification, and TUI `Accounts`/`Proposals` panels.
 - [Upgrades and recovery](./upgrades.md) covers scheduling auto-swap and manual-swap upgrades, cancelling, recovering, inspecting persisted upgrade state, cosmovisor mode, and the TUI `Upgrades` panel.
 - [Runbooks and state inspection](./runbooks-inspection.md) covers validating, authoring, and executing YAML runbooks, exact-height pause/resume, raw ABCI store reads, and the TUI runbook builder.
+- [Profiles and binaries](./profiles-binaries.md) covers listing, creating, editing, importing, validating, and deleting profiles, listing and fetching chain binaries, and the TUI `Profiles` and `Binaries` panels.
