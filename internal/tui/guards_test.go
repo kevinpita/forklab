@@ -374,7 +374,7 @@ func TestRestartOnAVersionKeepsTheLabItOpenedOn(t *testing.T) {
 // order they were asked for. They are dropped with the reason when the lab
 // up failed. A quit drops them too.
 func TestNodeCommandsWaitForLabUp(t *testing.T) {
-	const stop, start = "forklab node stop 0 --lab demo --json", "forklab node start 1 --json"
+	const stop, start = "forklab node stop 0 --lab demo --json", "forklab node start 1 --lab demo --json"
 	up := Command{"lab", "up", "demo"}
 	starting := func() *Model {
 		m := loadedModel(t, buildTheme("ansi", true))
@@ -420,5 +420,12 @@ func TestNodeCommandsWaitForLabUp(t *testing.T) {
 	_, cmd = m.Update(actionMsg{id: 1, res: Result{Cmd: up}})
 	if _, ok := cmd().(tea.QuitMsg); !ok {
 		t.Fatal("finished lab up did not quit")
+	}
+
+	// A typed lab up with a flag before the name names no lab to wait for.
+	m = emptyModel(t)
+	m.running = []runningCmd{{id: 1, cmd: Command{"lab", "up", "--timeout", "5m", "demo"}}}
+	if m.runRaw([]string{"node", "stop", "0"}); len(m.running) != 2 || m.running[1].cmd.String() != "forklab node stop 0 --json" {
+		t.Fatalf("node stop during a lab up with its flags first: running %+v, queued %+v", m.running, m.queued)
 	}
 }

@@ -249,14 +249,15 @@ func isLabUp(c Command) bool { return len(c) > 1 && c[0] == "lab" && c[1] == "up
 // nodeLifecycle is the node verbs that change a node's process.
 var nodeLifecycle = []string{"start", "stop", "kill", "restart"}
 
-// startOf is the action id of the running lab up that c waits for, or 0.
-// A command that changes a node's process waits while its lab starts: lab
-// up fails when a node's process ends before the lab made its blocks. A
-// command that names no lab is about the shown lab, and waits for any lab
-// up while none is shown.
-func (m *Model) startOf(c Command) int {
+// startOf is the running lab up that c waits for: its action id and its
+// lab, or 0. A command that changes a node's process waits while its lab
+// starts: lab up fails when a node's process ends before the lab made its
+// blocks. A command that names no lab is about the shown lab, and waits for
+// any lab up while none is shown. A lab up typed with a flag before its
+// name does not show its lab, so nothing waits for it.
+func (m *Model) startOf(c Command) (int, string) {
 	if len(c) < 2 || c[0] != "node" || !slices.Contains(nodeLifecycle, c[1]) {
-		return 0
+		return 0, ""
 	}
 	lab := m.shownLab()
 	for i, a := range c {
@@ -270,11 +271,11 @@ func (m *Model) startOf(c Command) int {
 		}
 	}
 	for _, r := range m.running {
-		if isLabUp(r.cmd) && len(r.cmd) > 2 && (lab == "" || r.cmd[2] == lab) {
-			return r.id
+		if isLabUp(r.cmd) && len(r.cmd) > 2 && !strings.HasPrefix(r.cmd[2], "-") && (lab == "" || r.cmd[2] == lab) {
+			return r.id, r.cmd[2]
 		}
 	}
-	return 0
+	return 0, ""
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -557,8 +558,10 @@ func (m *Model) exec(c Command, show bool, owner int) tea.Cmd {
 	if owner != 0 && m.form != nil && m.form.id == owner {
 		m.form.action = id
 	}
-	if up := m.startOf(c); up != 0 {
-		m.queued = append(m.queued, queuedCmd{id: id, form: owner, cmd: c, show: show, after: up})
+	if up, lab := m.startOf(c); up != 0 {
+		// The command names its lab now: by the time it runs, the CLI's
+		// default may be another lab.
+		m.queued = append(m.queued, queuedCmd{id: id, form: owner, cmd: withLab(c, lab), show: show, after: up})
 		return nil
 	}
 	return m.start(id, c, show, owner)
