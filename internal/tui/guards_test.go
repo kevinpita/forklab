@@ -367,3 +367,65 @@ func TestRestartOnAVersionKeepsTheLabItOpenedOn(t *testing.T) {
 		t.Fatalf("restart ran %q, want %q", msg.res.Cmd, want)
 	}
 }
+
+// A node command asked for while its lab starts waits for the lab up: run
+// at once, a stop ends the node's process and the lab up reports a failed
+// start. Once the lab is up the waiting commands run one at a time, in the
+// order they were asked for. They are dropped with the reason when the lab
+// up failed. A quit drops them too.
+func TestNodeCommandsWaitForLabUp(t *testing.T) {
+	const stop, start = "forklab node stop 0 --lab demo --json", "forklab node start 1 --lab demo --json"
+	up := Command{"lab", "up", "demo"}
+	starting := func() *Model {
+		m := loadedModel(t, buildTheme("ansi", true))
+		m.run = fixtureRunner()
+		m.w, m.h = 120, 40
+		m.actionSeq = 1
+		m.running = []runningCmd{{id: 1, cmd: up, at: time.Now()}}
+		if cmd := press(m, "s", "enter", "j", "S"); cmd != nil || len(m.running) != 1 {
+			t.Fatalf("node commands did not wait for lab up: %d commands running", len(m.running))
+		}
+		if line := ansi.Strip(m.statusLine()); !strings.Contains(line, "2 queued") {
+			t.Fatalf("status line = %q", line)
+		}
+		return m
+	}
+
+	m := starting()
+	_, cmd := m.Update(actionMsg{id: 1, res: Result{Cmd: up}})
+	if line := ansi.Strip(m.statusLine()); len(m.running) != 1 || !strings.Contains(line, stop) || !strings.Contains(line, "1 queued") {
+		t.Fatalf("after lab up: %d commands running, status line %q", len(m.running), line)
+	}
+	if msg := runAction(t, m, cmd); msg.res.Err != nil || msg.res.Cmd.String() != stop {
+		t.Fatalf("after lab up ran %+v, want %s", msg.res, stop)
+	}
+	if len(m.running) != 1 || m.running[0].cmd.String() != start {
+		t.Fatalf("after the stop: running %+v, want %s", m.running, start)
+	}
+
+	m = starting()
+	m.Update(actionMsg{id: 1, res: Result{Cmd: up, Err: errors.New("lab demo: node1: process exited (exit 1)")}})
+	if len(m.running) != 0 || m.last.Cmd.String() != start {
+		t.Fatalf("after a failed lab up: %d commands running, last %s", len(m.running), m.last.Cmd)
+	}
+	if line := ansi.Strip(m.statusLine()); !strings.Contains(line, "not run because lab up failed: lab demo: node1: process exited") {
+		t.Fatalf("status line = %q", line)
+	}
+
+	m = starting()
+	press(m, "q")
+	if line := ansi.Strip(m.statusLine()); strings.Contains(line, "queued") {
+		t.Fatalf("status line after q = %q", line)
+	}
+	_, cmd = m.Update(actionMsg{id: 1, res: Result{Cmd: up}})
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("finished lab up did not quit")
+	}
+
+	// A typed lab up with a flag before the name names no lab to wait for.
+	m = emptyModel(t)
+	m.running = []runningCmd{{id: 1, cmd: Command{"lab", "up", "--timeout", "5m", "demo"}}}
+	if m.runRaw([]string{"node", "stop", "0"}); len(m.running) != 2 || m.running[1].cmd.String() != "forklab node stop 0 --json" {
+		t.Fatalf("node stop during a lab up with its flags first: running %+v, queued %+v", m.running, m.queued)
+	}
+}

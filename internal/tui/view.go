@@ -494,7 +494,11 @@ func (m *Model) statusLine() string {
 		if r.progress.current.Message != "" {
 			activity = th.Title.Render(r.progress.current.Message) + th.Dim.Render(" · ")
 		}
-		return th.Val.Render(spinFrame(m.spin)) + " " + activity + th.FooterKey.Render("$ ") + th.Text.Render(r.cmd.String()) + took + more + m.quitNote()
+		queued := ""
+		if n := len(m.queued); n > 0 {
+			queued = th.Dim.Render(fmt.Sprintf(" · %d queued", n))
+		}
+		return th.Val.Render(spinFrame(m.spin)) + " " + activity + th.FooterKey.Render("$ ") + th.Text.Render(r.cmd.String()) + took + more + queued + m.quitNote()
 	}
 	if m.last == nil {
 		return th.Dim.Render(" $ ready · every action runs a forklab command, c shows them")

@@ -55,6 +55,12 @@ and in the queries that fill its choices, also when that lab stops or
 another one starts before you submit. `u` starts a stopped lab also while
 others run.
 
+While a lab starts, a command that starts, stops, kills, or restarts one of
+its nodes waits for the `lab up` to end, and the status line counts the
+commands that wait. Once the lab is up they run one at a time, in the order
+you asked for them. If the `lab up` fails, they do not run and the status
+line says why. `q` drops them.
+
 ![Consensus view with prevotes, precommits, and the last commit](../.github/assets/tui-consensus.png)
 
 ![A passed text proposal with its tally](../.github/assets/tui-proposals.png)

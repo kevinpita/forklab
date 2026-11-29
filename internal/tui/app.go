@@ -140,6 +140,7 @@ type Model struct {
 	actionSeq int
 	progress  *progressInbox
 	running   []runningCmd
+	queued    []queuedCmd
 	last      *Result
 	// output is the result of a command run from the palette, shown in the
 	// main pane until the user moves on.
@@ -156,6 +157,17 @@ type runningCmd struct {
 	progress actionProgress
 	cmd      Command
 	at       time.Time
+}
+
+// queuedCmd is a node command that waits for the lab up of its lab to end.
+type queuedCmd struct {
+	id   int
+	form int
+	cmd  Command
+	show bool
+	// after is the action id it waits for: the lab up, then the queued
+	// command before it.
+	after int
 }
 
 // pendingRun is an action waiting in the confirm overlay.
@@ -225,11 +237,45 @@ func (m *Model) chainSilent() bool {
 // labStarting is true while a lab up runs.
 func (m *Model) labStarting() bool {
 	for _, r := range m.running {
-		if len(r.cmd) > 1 && r.cmd[0] == "lab" && r.cmd[1] == "up" {
+		if isLabUp(r.cmd) {
 			return true
 		}
 	}
 	return false
+}
+
+func isLabUp(c Command) bool { return len(c) > 1 && c[0] == "lab" && c[1] == "up" }
+
+// nodeLifecycle is the node verbs that change a node's process.
+var nodeLifecycle = []string{"start", "stop", "kill", "restart"}
+
+// startOf is the running lab up that c waits for: its action id and its
+// lab, or 0. A command that changes a node's process waits while its lab
+// starts: lab up fails when a node's process ends before the lab made its
+// blocks. A command that names no lab is about the shown lab, and waits for
+// any lab up while none is shown. A lab up typed with a flag before its
+// name does not show its lab, so nothing waits for it.
+func (m *Model) startOf(c Command) (int, string) {
+	if len(c) < 2 || c[0] != "node" || !slices.Contains(nodeLifecycle, c[1]) {
+		return 0, ""
+	}
+	lab := m.shownLab()
+	for i, a := range c {
+		if a == "--" {
+			break
+		}
+		if v, ok := strings.CutPrefix(a, "--lab="); ok {
+			lab = v
+		} else if a == "--lab" && i+1 < len(c) {
+			lab = c[i+1]
+		}
+	}
+	for _, r := range m.running {
+		if isLabUp(r.cmd) && len(r.cmd) > 2 && !strings.HasPrefix(r.cmd[2], "-") && (lab == "" || r.cmd[2] == lab) {
+			return r.id, r.cmd[2]
+		}
+	}
+	return 0, ""
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -342,9 +388,10 @@ func (m *Model) openHelp() tea.Cmd {
 
 func (m *Model) quit() tea.Cmd {
 	// A running action such as lab down must not die half done, so the first
-	// quit waits for it and a second one forces.
+	// quit waits for it and a second one forces. Queued commands are dropped.
 	if len(m.running) > 0 && !m.quitting {
 		m.quitting = true
+		m.queued = nil
 		return nil
 	}
 	for i := range m.streams {
@@ -503,14 +550,26 @@ func streams(a string) bool {
 	return len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.ContainsAny(a[1:], "fw")
 }
 
+// exec runs c, or queues it while the lab up of its lab runs.
 func (m *Model) exec(c Command, show bool, owner int) tea.Cmd {
 	c = m.forLab(c)
 	m.actionSeq++
 	id := m.actionSeq
-	m.running = append(m.running, runningCmd{id: id, form: owner, cmd: c, at: time.Now()})
 	if owner != 0 && m.form != nil && m.form.id == owner {
 		m.form.action = id
 	}
+	if up, lab := m.startOf(c); up != 0 {
+		// The command names its lab now: by the time it runs, the CLI's
+		// default may be another lab.
+		m.queued = append(m.queued, queuedCmd{id: id, form: owner, cmd: withLab(c, lab), show: show, after: up})
+		return nil
+	}
+	return m.start(id, c, show, owner)
+}
+
+// start launches c as action id.
+func (m *Model) start(id int, c Command, show bool, owner int) tea.Cmd {
+	m.running = append(m.running, runningCmd{id: id, form: owner, cmd: c, at: time.Now()})
 	// Actions outlive a canceled context so a quit never kills one half done.
 	run, ctx := m.run, context.WithoutCancel(m.ctx)
 	inbox, uiCtx := m.progress, m.ctx
@@ -554,6 +613,7 @@ func (m *Model) applyAction(msg actionMsg) tea.Cmd {
 	if m.quitting && len(m.running) == 0 {
 		return m.quit()
 	}
+	next := m.release(msg.id, res)
 	if msg.show {
 		m.output, m.focus, m.scroll = &res, focusMain, 0
 	}
@@ -561,7 +621,36 @@ func (m *Model) applyAction(msg actionMsg) tea.Cmd {
 	for k := range m.loads {
 		m.loads[k].at = time.Time{}
 	}
-	return m.poll(false)
+	return tea.Batch(next, m.poll(false))
+}
+
+// release starts the first command that waited for the finished action id,
+// and makes the others wait for that command: queued commands run one at a
+// time, in the order they were asked for. After a failed lab up it drops
+// them, and each reports why it did not run.
+func (m *Model) release(id int, res Result) tea.Cmd {
+	var next tea.Cmd
+	first := 0
+	held := m.queued
+	m.queued = nil
+	for _, q := range held {
+		switch {
+		case q.after != id:
+		case isLabUp(res.Cmd) && res.Err != nil:
+			dropped := Result{Cmd: q.cmd, Err: fmt.Errorf("not run because lab up failed: %w", res.Err)}
+			m.last = &dropped
+			m.formDone(actionMsg{id: q.id, form: q.form, res: dropped})
+			continue
+		case next == nil:
+			next = m.start(q.id, q.cmd, q.show, q.form)
+			first = q.id
+			continue
+		default:
+			q.after = first
+		}
+		m.queued = append(m.queued, q)
+	}
+	return next
 }
 
 func (m *Model) refresh() tea.Cmd {
