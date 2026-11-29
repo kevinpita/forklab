@@ -386,10 +386,10 @@ func TestBinaryFetchDefaultsToTheNewestVersion(t *testing.T) {
 }
 
 func TestUpgradeVersionsMarkWhatTheNodesRun(t *testing.T) {
-	lab := `[{"name":"xrp","running":true,"version":"11.1.1",
+	lab := `{"name":"xrp","running":true,"version":"11.1.1",
 		"profile":{"name":"xrp","binaries":{"11.1.1":{"path":"/old"},"11.2.0":{"path":"/new"}}},
-		"nodes":[{"index":0,"name":"node0","version":"11.2.0"},{"index":1,"name":"node1","version":"11.2.0"}]}]`
-	opts, err := labVersions.parse(json.RawMessage(lab), nil)
+		"nodes":[{"index":0,"name":"node0","version":"11.2.0"},{"index":1,"name":"node1","version":"11.2.0"}]}`
+	opts, err := labVersions(&Model{}).parse(json.RawMessage(lab), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

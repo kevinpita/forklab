@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -57,8 +58,15 @@ func TestLabYAMLRoundTrip(t *testing.T) {
 	}
 	// A lab without the newer settings is written as an earlier forklab
 	// wrote it, which rejects fields it does not know.
-	if data, _ := os.ReadFile(filepath.Join(dir, configFile)); strings.Contains(string(data), "cosmovisor") || strings.Contains(string(data), "runtime") {
+	if data, _ := os.ReadFile(filepath.Join(dir, configFile)); strings.Contains(string(data), "cosmovisor") || strings.Contains(string(data), "runtime") || strings.Contains(string(data), "port_offset") {
 		t.Errorf("lab.yaml of a plain lab carries a newer setting:\n%s", data)
+	}
+	want.PortOffset = 1000
+	if err := Save(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Load(dir); err != nil || got.PortOffset != 1000 {
+		t.Errorf("port offset after a round trip: %d, %v; want 1000", got.PortOffset, err)
 	}
 }
 
@@ -104,7 +112,7 @@ accounts:
 	if c.Name != "demo" || c.Mode != ModeFork || c.ChainID != "xrplevm_1440000-1" || c.Version != "11.1.1" || c.Validators != 1 || c.CreatedAt.IsZero() ||
 		c.Profile.Name != "xrplevm" || c.Fork == nil || c.Fork.Source != "polkachu" || c.Fork.Archive != "/cache/snap.tar.lz4" || c.Fork.Height != 100 ||
 		c.Nodes[0].Name != "node0" || c.Nodes[0].Version != "11.1.1" || c.Nodes[0].NodeID == "" || c.Nodes[0].Operator != "ethmvaloper1x" || c.Nodes[0].RPCPort() != 26657 ||
-		c.Accounts[0].Name != "val0" || c.Accounts[0].Address == "" || c.Cosmovisor != nil {
+		c.Accounts[0].Name != "val0" || c.Accounts[0].Address == "" || c.Cosmovisor != nil || c.PortOffset != 0 {
 		t.Errorf("an earlier lab.yaml loaded as %+v", c)
 	}
 }
@@ -181,11 +189,138 @@ func TestCreateFailsOnABusyPortBeforeResolvingTheBinary(t *testing.T) {
 	p := builtinProfile(t, "simd")
 	p.Profile.ExtraPorts = map[string]map[string]int{"app.toml": {"custom.address": busy}}
 	l := Labs{Dir: t.TempDir()}
-	_, _, err = l.Create(context.Background(), CreateInput{Name: "demo", Profile: p, Validators: 1, Binary: failBinary(t)})
+	// Without a port offset the lab would move to the next free block.
+	_, _, err = l.Create(context.Background(), CreateInput{Name: "demo", Profile: p, Validators: 1, Binary: failBinary(t), PortOffset: new(int)})
 	if err == nil || !strings.Contains(err.Error(), "custom.address") {
 		t.Fatalf("err = %v, want the busy port named", err)
 	}
 	if _, err := os.Stat(filepath.Join(l.Dir, "demo")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("lab directory exists after a failed create: %v", err)
+	}
+}
+
+// createTogether runs fork creates of labs one and two in one home, the
+// way two forklab processes overlap. two starts once one is at its binary,
+// so their port checks do not overlap; one waits there until two is at its
+// binary too, so both have passed the checks before either publishes. A
+// create that fails earlier releases the other all the same.
+func createTogether(t *testing.T, l Labs, offset *int) (map[string]Config, map[string]error) {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "chaind")
+	if err := os.WriteFile(bin, []byte(fakeForkChain), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	testdata, _ := filepath.Abs("testdata/simd")
+	t.Setenv("FAKE_TESTDATA", testdata)
+	t.Setenv("PUBKEY_node0", nodePubKey("node0"))
+	p := builtinProfile(t, "simd")
+	var mu sync.Mutex
+	configs, errs := map[string]Config{}, map[string]error{}
+	var wg sync.WaitGroup
+	// create starts a create that waits at its binary for hold, and
+	// returns a channel closed once it is there or has failed before.
+	create := func(name string, hold <-chan struct{}) <-chan struct{} {
+		reached := make(chan struct{})
+		mark := sync.OnceFunc(func() { close(reached) })
+		in := CreateInput{
+			Name: name, Profile: p, Version: "0.53.8", Validators: 1, ChainID: "lab-1", PortOffset: offset,
+			Binary: func(context.Context) (string, error) {
+				mark()
+				<-hold
+				return bin, nil
+			},
+			Fork: &ForkInput{Source: "mainnet.tar.lz4", Export: func(context.Context, string) (string, string, error) {
+				return "/snapshots/mainnet.tar.lz4", "../genesis/testdata/simd_export.json", nil
+			}},
+		}
+		wg.Go(func() {
+			defer mark()
+			c, _, err := l.Create(context.Background(), in)
+			mu.Lock()
+			defer mu.Unlock()
+			configs[name], errs[name] = c, err
+		})
+		return reached
+	}
+	release, open := make(chan struct{}), make(chan struct{})
+	close(open)
+	<-create("one", release)
+	<-create("two", open)
+	close(release)
+	wg.Wait()
+	return configs, errs
+}
+
+// recordedPorts maps every port the labs on disk record to the labs that
+// record it.
+func recordedPorts(t *testing.T, l Labs) map[int][]string {
+	t.Helper()
+	rows, err := l.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners := map[int][]string{}
+	for _, r := range rows {
+		if r.Config == nil {
+			t.Fatalf("lab %s: %s", r.Name, r.Error)
+		}
+		for _, n := range r.Config.Nodes {
+			for _, p := range n.Ports {
+				owners[p.Port] = append(owners[p.Port], r.Name)
+			}
+		}
+	}
+	return owners
+}
+
+func TestConcurrentCreatesTakeDistinctPortBlocks(t *testing.T) {
+	l := Labs{Dir: t.TempDir()}
+	configs, errs := createTogether(t, l, nil)
+	for name, err := range errs {
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+	}
+	if configs["one"].PortOffset == configs["two"].PortOffset {
+		t.Errorf("both labs have port offset %d", configs["one"].PortOffset)
+	}
+	owners := recordedPorts(t, l)
+	if len(owners) == 0 {
+		t.Fatal("the labs record no ports")
+	}
+	for port, labs := range owners {
+		if len(labs) > 1 {
+			t.Errorf("port %d is recorded by labs %v", port, labs)
+		}
+	}
+}
+
+func TestConcurrentCreatesRefuseOneExplicitOffsetTwice(t *testing.T) {
+	offset := 30000
+	ports, err := allocatePorts(1, nil, offset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkFree(ports); err != nil {
+		t.Skipf("this machine has a port of the test in use: %v", err)
+	}
+	l := Labs{Dir: t.TempDir()}
+	_, errs := createTogether(t, l, &offset)
+	winner, loser := "one", "two"
+	if errs["one"] != nil {
+		winner, loser = loser, winner
+	}
+	if errs[winner] != nil {
+		t.Fatalf("both creates failed: %v; %v", errs["one"], errs["two"])
+	}
+	if err := errs[loser]; err == nil || !strings.Contains(err.Error(), "belongs to lab "+winner) {
+		t.Fatalf("create %s: err = %v, want its ports named as lab %s's", loser, err, winner)
+	}
+	if _, err := os.Stat(filepath.Join(l.Dir, loser)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("lab %s exists after its create failed: %v", loser, err)
+	}
+	rows, err := l.List()
+	if err != nil || len(rows) != 1 || rows[0].Name != winner || rows[0].Config == nil || rows[0].Config.PortOffset != offset {
+		t.Fatalf("labs on disk %+v, %v; want only %s at offset %d", rows, err, winner, offset)
 	}
 }

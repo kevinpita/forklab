@@ -2,7 +2,6 @@ package tui
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -198,12 +197,16 @@ var profileSnapshots = &source{
 	},
 }
 
-// activeLab is the lab commands act on by default: the running one, else
-// the only one.
-func activeLab(labs []labInfo) (labInfo, bool) {
-	for _, l := range labs {
-		if l.Running {
-			return l, true
+// activeLab is the lab commands act on by default: the running lab named
+// followed, which is the one the chain panels show, else a running one,
+// else the only one.
+func activeLab(labs []labInfo, followed string) (labInfo, bool) {
+	for _, running := range []func(labInfo) bool{
+		func(l labInfo) bool { return l.Running && l.Name == followed },
+		func(l labInfo) bool { return l.Running },
+	} {
+		if i := slices.IndexFunc(labs, running); i >= 0 {
+			return labs[i], true
 		}
 	}
 	if len(labs) == 1 {
@@ -212,38 +215,34 @@ func activeLab(labs []labInfo) (labInfo, bool) {
 	return labInfo{}, false
 }
 
-// labVersions lists the versions of the profile snapshot the active lab
+// labVersions lists the versions of the profile snapshot the form's lab
 // was created with, which is what upgrade and restart resolve against,
-// marking the ones its nodes run now.
-var labVersions = &source{
-	cmd: func(values) Command { return Command{"lab", "list"} },
-	parse: func(data json.RawMessage, _ values) ([]option, error) {
-		var labs []struct {
-			labInfo
-			Profile profileDoc `json:"profile"`
-		}
-		if err := json.Unmarshal(data, &labs); err != nil {
-			return nil, err
-		}
-		infos := make([]labInfo, len(labs))
-		for i, l := range labs {
-			infos[i] = l.labInfo
-		}
-		l, ok := activeLab(infos)
-		if !ok {
-			return nil, errors.New("no running lab")
-		}
-		for _, x := range labs {
-			if x.Name == l.Name {
-				var running []string
-				for _, n := range l.Nodes {
-					running = append(running, n.Version)
-				}
-				return versionOptions(x.Profile, running), nil
+// marking the ones its nodes run now. It asks for that lab by name, also
+// once it stops, and lists nothing while no lab is known.
+func labVersions(m *Model) *source {
+	lab := m.formLab()
+	return &source{
+		cmd: func(values) Command {
+			if lab == "" {
+				return nil
 			}
-		}
-		return nil, nil
-	},
+			return Command{"lab", "show", lab}
+		},
+		parse: func(data json.RawMessage, _ values) ([]option, error) {
+			var l struct {
+				labInfo
+				Profile profileDoc `json:"profile"`
+			}
+			if err := json.Unmarshal(data, &l); err != nil {
+				return nil, err
+			}
+			var running []string
+			for _, n := range l.Nodes {
+				running = append(running, n.Version)
+			}
+			return versionOptions(l.Profile, running), nil
+		},
+	}
 }
 
 func accountsOf(data json.RawMessage) ([]account, error) {
@@ -443,10 +442,6 @@ func labCreateSpec(m *Model, wizard bool) *formSpec {
 	if wizard {
 		title = "Create your first lab"
 	}
-	running := false
-	for _, l := range m.labs {
-		running = running || l.Running
-	}
 	return &formSpec{
 		title: title, fields: fields, stepped: wizard,
 		build: func(v values) Command {
@@ -483,9 +478,6 @@ func labCreateSpec(m *Model, wizard bool) *formSpec {
 			return c
 		},
 		then: func(v values) *pendingRun {
-			if running {
-				return nil
-			}
 			return &pendingRun{cmd: Command{"lab", "up", v["name"]}, prompt: "Lab " + v["name"] + " is ready. Bring it up now?"}
 		},
 	}
@@ -637,11 +629,11 @@ func profileEditSpec(m *Model) *formSpec {
 	}
 }
 
-func upgradeScheduleSpec(*Model) *formSpec {
+func upgradeScheduleSpec(m *Model) *formSpec {
 	return &formSpec{
 		title: "Schedule upgrade",
 		fields: []fieldSpec{
-			{key: "version", label: "Version", kind: fieldSelect, src: labVersions, hint: "from the lab's profile"},
+			{key: "version", label: "Version", kind: fieldSelect, src: labVersions(m), hint: "from the lab's profile"},
 			{key: "at", label: "When", kind: fieldSelect, def: "in", options: []option{{"in", "blocks from now"}, {"height", "at a height"}}},
 			{key: "in", label: "Blocks", kind: fieldNumber, def: "40", show: has("at", "in"), hint: "must outlast the voting period"},
 			{key: "height", label: "Height", kind: fieldNumber, show: has("at", "height")},
@@ -795,7 +787,7 @@ func nodeRestartSpec(m *Model) *formSpec {
 		title: "Restart on a version",
 		fields: []fieldSpec{
 			{key: "node", label: "Node", kind: fieldSelect, src: nodesSource, def: node},
-			{key: "version", label: "Version", kind: fieldSelect, src: labVersions, hint: "recorded in lab.yaml; later restarts keep it"},
+			{key: "version", label: "Version", kind: fieldSelect, src: labVersions(m), hint: "recorded in lab.yaml; later restarts keep it"},
 		},
 		build: func(v values) Command {
 			return Command{"node", "restart", v["node"], "--binary", v["version"]}
@@ -811,7 +803,7 @@ func binarySpec(verb string) func(*Model) *formSpec {
 		if b, ok := pick(m.binaries, m.cursor[panelBinaries]); ok {
 			prof = b.Profile
 		}
-		if l, ok := activeLab(m.labs); ok && prof == "" {
+		if l, ok := activeLab(m.labs, m.streamLab); ok && prof == "" {
 			prof = l.Profile.Name
 		}
 		src, title := profileVersions("profile", false), "Fetch binary"

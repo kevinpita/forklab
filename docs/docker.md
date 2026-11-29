@@ -83,10 +83,16 @@ other nodes may already run, or other containers may already be removed.
 Remove the foreign one yourself, or use another lab name.
 
 Inside its container every node listens on the default ports (26656, 26657,
-1317, 9090, and the profile's extra ports). forklab publishes each node's
-ports on `127.0.0.1` of the host at the same numbers a host lab uses: the
-defaults for node 0, plus 100 per node. `lab show` lists them. The ports must
-be free when the lab is created and when it starts.
+1317, 9090, and the profile's extra ports), in every lab. forklab publishes
+each node's ports on `127.0.0.1` of the host at the same numbers a host lab
+uses: the defaults plus the lab's port offset for node 0, plus 100 per node.
+`lab show` lists them. The ports must be free when the lab is created and
+when it starts.
+
+Docker labs can run at the same time as each other and as host labs. Each
+has its own containers, network, subnet, and [port block](cli.md#ports-of-a-lab),
+and they share the node image. The networks are not connected: a container
+of one lab does not reach a container of another lab by name or address.
 
 ### Addresses
 

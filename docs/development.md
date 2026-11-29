@@ -58,9 +58,11 @@ chain binaries or homes:
 | `FORKLAB_RPC` | The CometBFT RPC of a live node, for `go test -tags e2e ./internal/chain` |
 
 > [!TIP]
-> Live runs bind the lab ports (26656 and up). To run several at once without
-> collisions, give each run its own network namespace. The namespace has no
-> network, so the chain binaries must be local files:
+> Live runs bind the lab ports (26656 and up). Labs under one forklab home
+> get different ports, but every test has a home of its own, so two test
+> runs at once can still choose the same ports. To run several at once
+> without collisions, give each run its own network namespace. The namespace
+> has no network, so the chain binaries must be local files:
 >
 > ```sh
 > unshare -rn sh -c 'ip link set lo up && go test -tags e2e ./internal/cli'

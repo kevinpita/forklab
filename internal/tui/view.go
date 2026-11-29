@@ -178,7 +178,7 @@ func (m *Model) versions() string {
 	}
 	if len(out) == 0 {
 		for _, l := range m.labs {
-			if l.Running {
+			if l.Running && (!m.several || l.Name == m.streamLab) {
 				return l.Version
 			}
 		}
@@ -481,7 +481,7 @@ func (m *Model) quitNote() string {
 func (m *Model) statusLine() string {
 	th := m.th
 	if err := m.streams[streamStatus].err; err != nil && len(m.running) == 0 && m.chainSilent() {
-		return th.FooterKey.Render(" $ ") + th.Text.Render(Command{"status", "-w"}.String()) + "  " + th.Error.Render("✗ "+oneLine(err.Error()))
+		return th.FooterKey.Render(" $ ") + th.Text.Render(m.forLab(Command{"status", "-w"}).String()) + "  " + th.Error.Render("✗ "+oneLine(err.Error()))
 	}
 	if len(m.running) > 0 {
 		r := m.running[len(m.running)-1]
@@ -667,7 +667,7 @@ func (m *Model) paletteItems() []paletteItem {
 		case b.form != nil:
 			it.detail += "  form: " + b.command(m).String()
 		case b.cmd != nil:
-			it.detail += "  " + b.cmd(m).String()
+			it.detail += "  " + b.command(m).String()
 		}
 		items = append(items, it)
 	}
@@ -729,8 +729,8 @@ type previewItem struct {
 // available on the selection.
 func (m *Model) previewItems() []previewItem {
 	items := []previewItem{
-		{label: "header", cmd: Command{"status", "-w"}},
-		{label: "view", cmd: panels[m.panel].view(m)},
+		{label: "header", cmd: m.forLab(Command{"status", "-w"})},
+		{label: "view", cmd: m.forLab(panels[m.panel].view(m))},
 	}
 	if m.output != nil {
 		items[1].cmd = m.output.Cmd

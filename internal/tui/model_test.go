@@ -273,14 +273,14 @@ func TestStopNodeConfirmsThenRunsTheShownCommand(t *testing.T) {
 	if cmd := press(m, "s"); cmd != nil || m.overlay != overlayConfirm {
 		t.Fatalf("s on a running node: overlay %v, want the confirm", m.overlay)
 	}
-	if v := ansi.Strip(m.render()); !strings.Contains(v, "$ forklab node stop 0 --json") {
+	if v := ansi.Strip(m.render()); !strings.Contains(v, "$ forklab node stop 0 --lab demo --json") {
 		t.Fatalf("confirm does not show the command:\n%s", v)
 	}
 	msg := runAction(t, m, press(m, "enter"))
-	if msg.res.Err != nil || m.last == nil || m.last.Cmd.String() != "forklab node stop 0 --json" {
+	if msg.res.Err != nil || m.last == nil || m.last.Cmd.String() != "forklab node stop 0 --lab demo --json" {
 		t.Fatalf("ran %+v, last %+v", msg.res, m.last)
 	}
-	if line := ansi.Strip(m.statusLine()); !strings.Contains(line, "$ forklab node stop 0 --json") || !strings.Contains(line, "✓ ok") {
+	if line := ansi.Strip(m.statusLine()); !strings.Contains(line, "$ forklab node stop 0 --lab demo --json") || !strings.Contains(line, "✓ ok") {
 		t.Fatalf("status line = %q", line)
 	}
 
@@ -337,11 +337,11 @@ func TestPaletteFuzzyFindsActions(t *testing.T) {
 	if len(items) == 0 || items[0].b.id != actNodeKill {
 		t.Fatalf("top match for kill = %+v", items)
 	}
-	if !strings.Contains(items[0].detail, "forklab node kill 0 --json") {
+	if !strings.Contains(items[0].detail, "forklab node kill 0 --lab demo --json") {
 		t.Fatalf("palette entry does not show its command: %q", items[0].detail)
 	}
 	press(m, "enter")
-	if m.overlay != overlayConfirm || m.pending.cmd.String() != "forklab node kill 0 --json" || !m.pending.danger {
+	if m.overlay != overlayConfirm || m.pending.cmd.String() != "forklab node kill 0 --lab demo --json" || !m.pending.danger {
 		t.Fatalf("palette kill: overlay %v pending %+v", m.overlay, m.pending)
 	}
 }
@@ -354,8 +354,8 @@ func TestPreviewListsViewAndActionCommands(t *testing.T) {
 	for _, want := range []string{
 		"$ forklab status -w --json",
 		"$ forklab node logs 0 -f --tail 500 --json",
-		"$ forklab node stop 0 --json",
-		"$ forklab node restart 0 --json",
+		"$ forklab node stop 0 --lab demo --json",
+		"$ forklab node restart 0 --lab demo --json",
 	} {
 		if !strings.Contains(v, want) {
 			t.Errorf("preview lacks %q", want)

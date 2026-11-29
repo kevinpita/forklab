@@ -2,6 +2,7 @@ package tui
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"slices"
@@ -94,7 +95,10 @@ type form struct {
 	id     int
 	spec   *formSpec
 	fields []field
-	focus  int
+	// lab is the lab the form opened on. Its commands about a chain name
+	// it, so the form never acts on a lab that started after it opened.
+	lab   string
+	focus int
 	// step is the stepped form's position; len(visible) is the review.
 	step     int
 	loads    map[string]*optionLoad
@@ -270,8 +274,9 @@ func (f *form) placeholder(fl *field, v values) string {
 	return text
 }
 
-// command is the argv the form runs now. An empty required field shows as
-// its key in capitals, so the preview reads like a usage line.
+// command is the argv the form runs now, naming its lab when it is about a
+// chain. An empty required field shows as its key in capitals, so the
+// preview reads like a usage line.
 func (f *form) command() Command {
 	v := f.values()
 	for _, i := range f.visible() {
@@ -280,7 +285,7 @@ func (f *form) command() Command {
 			v[fl.key] = strings.ToUpper(fl.key)
 		}
 	}
-	return f.spec.build(v)
+	return withLab(f.spec.build(v), f.lab)
 }
 
 // valid reports whether every visible field passes, marking them touched
@@ -473,6 +478,7 @@ func (f *form) sync(run func(Command) tea.Cmd) tea.Cmd {
 func (m *Model) openForm(spec *formSpec) tea.Cmd {
 	m.formSeq++
 	m.form = newForm(m.th, m.formSeq, spec)
+	m.form.lab = m.formLab()
 	m.openOverlay(overlayForm)
 	m.sizeForm()
 	return m.syncForm()
@@ -496,9 +502,10 @@ func (m *Model) syncForm() tea.Cmd {
 	if f == nil {
 		return nil
 	}
-	id, run, ctx := f.id, m.run, m.ctx
+	id, lab, run, ctx := f.id, f.lab, m.run, m.ctx
 	return f.sync(func(c Command) tea.Cmd {
-		return func() tea.Msg { return formOptionsMsg{form: id, key: c.String(), res: run.Run(ctx, c)} }
+		key, c := c.String(), withLab(c, lab)
+		return func() tea.Msg { return formOptionsMsg{form: id, key: key, res: run.Run(ctx, c)} }
 	})
 }
 
@@ -570,6 +577,10 @@ func (m *Model) formSubmit() tea.Cmd {
 		return f.spec.submit(f.values())
 	}
 	c := f.command()
+	if !scoped(c) {
+		f.err = errors.New("no lab known to run this on yet")
+		return nil
+	}
 	f.running, f.started, f.err = c, time.Now(), nil
 	f.progress = actionProgress{}
 	return m.exec(c, f.spec.show, f.id)

@@ -74,13 +74,16 @@ func buildFork(t *testing.T, chainID string) (Config, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ports, err := allocatePorts(2, nil)
+	ports, err := allocatePorts(2, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
 	b := builder{in: in, p: p.Profile, dir: filepath.Join(dir, "fork"), partial: partial, ports: ports, exported: exported, cli: chainCLI{ctx: context.Background(), bin: bin, log: &log}}
 	c, err := b.build()
+	if err == nil {
+		err = b.finish(&c)
+	}
 	if err != nil {
 		t.Fatalf("build: %v\n%s", err, log.String())
 	}

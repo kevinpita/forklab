@@ -41,6 +41,20 @@ shows the selected item.
 - **Accounts.** Lab keys, addresses, and balances.
 - **Labs**, **Profiles**, and **Binaries.** Everything on disk.
 
+Several labs can run at the same time. The header and the Nodes, Consensus,
+Proposals, Upgrades, and Accounts panels show one of them: the lab they
+already show while it runs, else the first running one by name. The Labs
+panel marks that lab with `shown`. To move the panels to another running
+lab, select it in Labs and press `f`. While several labs run, every command
+the TUI runs about a chain names the shown lab with `--lab`, as the command
+preview shows. A command that asks for confirmation, such as stopping a
+node, names the shown lab even when it is the only one running, so the
+answer acts on the lab the prompt was about. A form about a chain, such as a
+send or a restart on a version, names the lab it opened on in its command
+and in the queries that fill its choices, also when that lab stops or
+another one starts before you submit. `u` starts a stopped lab also while
+others run.
+
 ![Consensus view with prevotes, precommits, and the last commit](../.github/assets/tui-consensus.png)
 
 ![A passed text proposal with its tally](../.github/assets/tui-proposals.png)
@@ -59,7 +73,7 @@ Press `?` for the keys of the focused panel.
 | Proposals | `Enter` scroll details, `n` new proposal, `v` vote, `s` export record, `C` clone, `E` reopen draft, `S` submit saved file |
 | Upgrades | `u` schedule, `X` cancel |
 | Accounts | `s` send |
-| Labs | `n` new, `u` up, `d` down, `R` reset, `D` delete, `m` keys and mnemonics, `s` save a checkpoint, `r` restore one, `C` list checkpoints, `X` delete one |
+| Labs | `n` new, `u` up, `d` down, `f` show a running lab in the chain panels, `R` reset, `D` delete, `m` keys and mnemonics, `s` save a checkpoint, `r` restore one, `C` list checkpoints, `X` delete one |
 | Profiles | `n` new, `i` import from the chain registry, `e` edit, `v` validate, `D` delete |
 | Binaries | `f` fetch, `b` build |
 

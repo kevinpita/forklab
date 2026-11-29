@@ -105,6 +105,23 @@ func TestNodeLabResolvesNamesPathsAndDefaults(t *testing.T) {
 	if code, stdout, _ := run("node", "logs", "0"); code != 0 || stdout != "hello beta\n" {
 		t.Errorf("beta running: code %d, %q; want the running lab picked", code, stdout)
 	}
+	// With a second lab running the default is ambiguous: the error names
+	// the running labs, not the stopped one.
+	addShellLab(t, "zeta")
+	if code, _, stderr := run("node", "stop", "all", "--lab", "alpha"); code != 0 {
+		t.Fatalf("node stop all --lab alpha: code %d, %s", code, stderr)
+	}
+	code, stdout, _ := run("node", "logs", "0", "--json")
+	if code != 2 || !strings.Contains(stdout, `"code":"usage"`) || !strings.Contains(stdout, "--lab is required when several labs are running: alpha, beta") || strings.Contains(stdout, "zeta") {
+		t.Errorf("two labs running: code %d, %q; want a usage error naming alpha and beta", code, stdout)
+	}
+	if code, stdout, _ := run("node", "logs", "0", "--lab", "alpha"); code != 0 || stdout != "hello alpha\n" {
+		t.Errorf("--lab alpha while two labs run: code %d, %q", code, stdout)
+	}
+	labDownJSON(t, "alpha")
+	if code, stdout, _ := run("node", "logs", "0"); code != 0 || stdout != "hello beta\n" {
+		t.Errorf("beta running alone again: code %d, %q; want it picked", code, stdout)
+	}
 	if out := labDownJSON(t, "beta"); out.Data.AlreadyDown {
 		t.Errorf("first down reported already down")
 	}

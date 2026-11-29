@@ -131,7 +131,10 @@ Templates can use `{version}`, `{os}` (`linux`), `{Os}` (`Linux`), `{arch}`,
 and `{chain_id}`.
 
 Node ports start at the CometBFT and SDK defaults (26656, 26657, 1317, 9090,
-and the `extra_ports` values, plus pprof on 6060) and add 100 per node.
+and the `extra_ports` values, plus pprof on 6060) and add 100 per node. A
+lab created next to other labs adds one offset to all of them, `extra_ports`
+included, so that labs can run at the same time. See
+[ports of a lab](cli.md#ports-of-a-lab).
 
 ## fresh_patches and fork_patches
 

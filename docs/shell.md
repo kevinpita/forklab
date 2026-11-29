@@ -51,6 +51,10 @@ with commands that accept `--lab`, such as `status`, `node`, `account`,
 `gov`, `upgrade`, and `exec`. Lab lifecycle commands take a positional lab
 name, so use `fl lab up demo` or `fl lab down demo`.
 
+`fl` adds no lab. While several labs run, `fl status` and every other
+command without `--lab` is a usage error that names the running labs, so use
+`flab` and `flogs` with the lab name then.
+
 ```sh
 fl lab list
 flab demo
@@ -88,7 +92,7 @@ upgrade and node restart use the selected lab's saved profile.
 Completion reads local metadata only. It does not contact nodes or the
 supervisor, load keys, create files, or build or download binaries. If you
 omit `--lab`, dependent suggestions use the only lab on disk. With multiple
-labs, pass `--lab` to get node and version suggestions. Invalid or missing
+labs, running or not, pass `--lab` to get node and version suggestions. Invalid or missing
 metadata produces no dependent suggestions. Lab directory references and
 profile validation file paths retain filesystem completion.
 

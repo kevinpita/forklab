@@ -23,7 +23,13 @@ Replace `demo` with the requested lab name. `lab show` and lab lifecycle
 commands take a name as a positional argument. Chain and node commands
 use `--lab`, which accepts a name or directory. Supply the target explicitly.
 Automatic resolution selects the
-running lab, then the only lab on disk, and may differ between sessions.
+lab that runs when exactly one does, then the only lab on disk, and may
+differ between sessions. Several labs can run at the same time, each on its
+own ports: a command without `--lab` then fails with a usage error, exit
+code 2, that names the running labs. `running` in `lab list --json` says
+which labs run, and `port_offset` and `nodes[].ports` give the ports of
+each. Read the ports from there instead of assuming the defaults: only the
+first lab created has RPC on 26657. forklab connects nothing between labs.
 If the request does not identify a target, inspect the lab list and establish
 which lab the user means before changing state. Read-only discovery can
 continue while that is unresolved.

@@ -20,8 +20,7 @@ import (
 	"github.com/kevinpita/forklab/internal/supervisor"
 )
 
-// harness gives one test its own FORKLAB_HOME, so active.lock is private
-// to it.
+// harness gives one test its own FORKLAB_HOME.
 type harness struct{ t *testing.T }
 
 func newHarness(t *testing.T) *harness {
@@ -471,26 +470,24 @@ func TestRestartOnABinaryThatExitsAtOnceKeepsTheOldOne(t *testing.T) {
 	}
 }
 
-func TestSecondLabIsRefusedWhileOneIsActive(t *testing.T) {
+func TestTwoLabsRunAtTheSameTimeAndStopAlone(t *testing.T) {
 	h := newHarness(t)
 	a := h.lab(1)
 	b := h.lab(1)
-	c := up(t, a)
+	ca := up(t, a)
+	cb := up(t, b)
+	mustStart(t, ca, a, supervisor.All)
+	mustStart(t, cb, b, supervisor.All)
 
-	_, err := supervisor.EnsureRunning(context.Background(), b.dir, testSpawner)
-	var active supervisor.ErrLabActive
-	if !errors.As(err, &active) || active.LabDir != a.dir {
-		t.Fatalf("starting lab b while a runs: %v, want ErrLabActive naming %s", err, a.dir)
-	}
-	if _, err := os.Stat(supervisor.Paths{Dir: b.dir}.Lock()); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("a supervisor was spawned for lab b anyway")
-	}
-
-	if _, err := c.Down(time.Second); err != nil {
+	if _, err := ca.Down(time.Second); err != nil {
 		t.Fatalf("down a: %v", err)
 	}
-	if _, err := supervisor.EnsureRunning(context.Background(), b.dir, testSpawner); err != nil {
-		t.Fatalf("lab b after lab a went down: %v", err)
+	if _, err := supervisor.Dial(a.dir); !errors.Is(err, supervisor.ErrNotRunning) {
+		t.Errorf("lab a after its down: %v, want no supervisor", err)
+	}
+	nodes, err := cb.Status()
+	if err != nil || nodes[0].State != supervisor.StateRunning {
+		t.Fatalf("lab b after lab a went down: %+v, %v; want its node running", nodes, err)
 	}
 }
 

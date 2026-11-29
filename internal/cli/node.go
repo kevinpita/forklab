@@ -26,7 +26,7 @@ func newNodeCmd(a *app) *cobra.Command {
 			return err
 		},
 	}
-	cmd.PersistentFlags().StringVar(&labArg, "lab", "", "lab name or directory (default: the running lab, else the only lab)")
+	cmd.PersistentFlags().StringVar(&labArg, "lab", "", "lab name or directory (default: the only running lab, else the only lab)")
 	cmd.AddCommand(
 		newNodeListCmd(a, &labDir),
 		newNodeStartCmd(a, &labDir),

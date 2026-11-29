@@ -18,8 +18,10 @@ import (
 
 // resolveLab turns a --lab value into a lab directory. A value with a slash,
 // or . or .., is a directory, anything else a lab name. Without a value it
-// picks the running lab, else the only lab. The action log gets the name in
-// the lab's lab.yaml.
+// picks the only running lab, else the only lab. Running here means that the
+// lab's supervisor answers, which it does from lab up to lab down, also
+// while every node is stopped or halted for an upgrade. The action log gets
+// the name in the lab's lab.yaml.
 func resolveLab(arg string) (dir string, err error) {
 	defer func() {
 		if err != nil {
@@ -40,25 +42,34 @@ func resolveLab(arg string) (dir string, err error) {
 		_, dir, err := l.Get(arg)
 		return dir, err
 	}
-	active, err := supervisor.ActiveLab()
-	if err != nil || active != "" {
-		return active, err
-	}
 	rows, err := l.List()
 	if err != nil {
 		return "", err
 	}
-	if len(rows) == 1 {
-		return rows[0].Dir, nil
+	var running []lab.Listing
+	for _, r := range rows {
+		if _, err := supervisor.Dial(r.Dir); err == nil {
+			running = append(running, r)
+		}
 	}
-	if len(rows) == 0 {
+	names := func(rows []lab.Listing) string {
+		names := make([]string, len(rows))
+		for i, r := range rows {
+			names[i] = r.Name
+		}
+		return strings.Join(names, ", ")
+	}
+	switch {
+	case len(running) == 1:
+		return running[0].Dir, nil
+	case len(running) > 1:
+		return "", output.Usagef("--lab is required when several labs are running: %s", names(running))
+	case len(rows) == 1:
+		return rows[0].Dir, nil
+	case len(rows) == 0:
 		return "", output.Usagef("--lab is required: no lab exists; create one with forklab lab create")
 	}
-	names := make([]string, len(rows))
-	for i, r := range rows {
-		names[i] = r.Name
-	}
-	return "", output.Usagef("--lab is required when no lab is running and several exist: %s", strings.Join(names, ", "))
+	return "", output.Usagef("--lab is required when no lab is running and several exist: %s", names(rows))
 }
 
 // downLab stops every node and the supervisor. Nodes left behind by a

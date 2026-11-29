@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -128,8 +129,11 @@ type Model struct {
 	// wizardOffered is set once the first-lab wizard opened; it opens by
 	// itself once per session, and n reopens it.
 	wizardOffered bool
-	// streamLab is the running lab the chain streams were last pointed at.
+	// streamLab is the running lab the chain panels and streams follow.
+	// several is set while more than one lab runs: every command about a
+	// lab's chain then names streamLab, since the CLI has no default.
 	streamLab string
+	several   bool
 	// quietSince is when a running lab's chain last stopped answering.
 	quietSince time.Time
 
@@ -457,7 +461,7 @@ func (m *Model) overlayRun() tea.Cmd {
 // request runs a command binding, through the confirm overlay when it asks
 // for one.
 func (m *Model) request(b binding) tea.Cmd {
-	c := b.cmd(m)
+	c := b.command(m)
 	if b.confirm != "" {
 		m.pending = &pendingRun{cmd: c, prompt: fmt.Sprintf(b.confirm, m.selectionName()), danger: b.danger, show: b.show}
 		m.openOverlay(overlayConfirm)
@@ -500,6 +504,7 @@ func streams(a string) bool {
 }
 
 func (m *Model) exec(c Command, show bool, owner int) tea.Cmd {
+	c = m.forLab(c)
 	m.actionSeq++
 	id := m.actionSeq
 	m.running = append(m.running, runningCmd{id: id, form: owner, cmd: c, at: time.Now()})
@@ -580,6 +585,7 @@ func (m *Model) load(k loadKind, c Command) tea.Cmd {
 	st.seq++
 	st.inflight, st.at = true, time.Now()
 	seq, run, ctx := st.seq, m.run, m.ctx
+	c = m.forLab(c)
 	return func() tea.Msg { return resultMsg{kind: k, seq: seq, res: run.Run(ctx, c)} }
 }
 
@@ -658,10 +664,7 @@ func (m *Model) applyLoad(msg resultMsg) tea.Cmd {
 	case loadUpgrade:
 		m.upgrade = &upgradeStatus{}
 		err = json.Unmarshal(data, m.upgrade)
-		currentLab := m.streamLab
-		if m.status != nil {
-			currentLab = m.status.Lab
-		}
+		currentLab := m.shownLab()
 		if err == nil && currentLab != "" && m.upgrade.Lab != currentLab {
 			m.upgrade = nil
 		}
@@ -684,28 +687,118 @@ func (m *Model) applyLoad(msg resultMsg) tea.Cmd {
 	return tea.Batch(m.followLogs(), m.offerWizard())
 }
 
-// followRunningLab restarts the chain streams when another lab starts
-// running: a stream resolves its lab once, and a new lab reuses the ports
-// of the old one, so an old stream would show the new chain as the old lab.
+// followRunningLab keeps the chain panels on a running lab: the one they
+// follow while it runs, else the first. It restarts the chain streams when
+// that is another lab, since a stream resolves its lab once.
 func (m *Model) followRunningLab() {
-	running := ""
+	var running []string
 	for _, l := range m.labs {
 		if l.Running {
-			running = l.Name
+			running = append(running, l.Name)
 		}
 	}
-	if running == m.streamLab {
+	m.several = len(running) > 1
+	follow := ""
+	switch {
+	case slices.Contains(running, m.streamLab):
+		follow = m.streamLab
+	case len(running) > 0:
+		follow = running[0]
+	}
+	if follow == m.streamLab {
 		return
 	}
-	m.streamLab = running
-	if running == "" || (m.status != nil && m.status.Lab == running) {
+	m.streamLab = follow
+	if follow == "" || (m.status != nil && m.status.Lab == follow) {
 		return
 	}
+	m.retarget()
+}
+
+// retarget drops what the chain panels show of the lab they followed and
+// points the streams at streamLab.
+func (m *Model) retarget() {
 	m.invalidateUpgrade()
 	m.setStatus(nil)
 	m.consensus = nil
 	m.startStream(streamStatus, "")
 	m.startStream(streamConsensus, "")
+	if st := m.streams[streamLogs]; st.cancel != nil {
+		m.startStream(streamLogs, st.target)
+	}
+}
+
+// showLab makes the selected running lab the one the chain panels follow.
+func (m *Model) showLab() tea.Cmd {
+	l, _ := m.selectedLab()
+	m.streamLab, m.nodes = l.Name, nil
+	m.retarget()
+	return m.refresh()
+}
+
+// labCommands are the commands that act on a lab's chain and take --lab.
+var labCommands = []string{"status", "consensus", "node", "account", "gov", "upgrade", "exec", "store"}
+
+// forLab names the followed lab in a command about a lab's chain while
+// several labs run. With one running lab the CLI finds it, and the command
+// stays as it is.
+func (m *Model) forLab(c Command) Command {
+	if !m.several {
+		return c
+	}
+	return withLab(c, m.streamLab)
+}
+
+// shownLab is the lab the chain panels show: the one the status stream
+// answers for, else the one they follow. It is empty until either is known.
+func (m *Model) shownLab() string {
+	if m.status != nil {
+		return m.status.Lab
+	}
+	return m.streamLab
+}
+
+// formLab is the lab a form about a chain binds to when it opens: the one
+// the panels show, else the only lab there is, which a stopped lab's form
+// acts on. It is empty while neither is known.
+func (m *Model) formLab() string {
+	if l := m.shownLab(); l != "" {
+		return l
+	}
+	if len(m.labs) == 1 {
+		return m.labs[0].Name
+	}
+	return ""
+}
+
+// withLab names lab in a command about a lab's chain that names none yet,
+// before any --. An empty lab leaves the command as it is.
+func withLab(c Command, lab string) Command {
+	if lab == "" || scoped(c) {
+		return c
+	}
+	end := slices.Index(c, "--")
+	if end < 0 {
+		end = len(c)
+	}
+	return slices.Insert(slices.Clone(c), end, "--lab", lab)
+}
+
+// scoped reports whether c is not about a lab's chain or names its lab.
+// gov write only saves a file.
+func scoped(c Command) bool {
+	if len(c) == 0 || !slices.Contains(labCommands, c[0]) || slices.Equal(c[:min(len(c), 2)], Command{"gov", "write"}) {
+		return true
+	}
+	for _, a := range c {
+		if a == "--" {
+			return false
+		}
+		if a == "--lab" || strings.HasPrefix(a, "--lab=") {
+			return true
+		}
+	}
+	return false
 }
 
 // offerWizard opens the first-lab wizard the first time the lab list turns
@@ -796,7 +889,7 @@ func (m *Model) startStream(k streamKind, target string) {
 		m.logs.reset(target)
 	}
 	run, ch, session := m.run, m.events, m.session
-	go run.Stream(ctx, c, k, session, ch)
+	go run.Stream(ctx, m.forLab(c), k, session, ch)
 }
 
 func (m *Model) waitStream() tea.Cmd {

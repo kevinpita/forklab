@@ -49,6 +49,10 @@ type CreateInput struct {
 	// names the image, or is empty for the one forklab builds.
 	Runtime string
 	Image   string
+	// PortOffset moves every port of the lab up by a fixed amount. Nil
+	// picks the first free block, which is offset 0 when no other lab
+	// exists.
+	PortOffset *int
 }
 
 // ForkInput is the chain state a fork lab takes over.
@@ -97,11 +101,9 @@ func (l Labs) Create(ctx context.Context, in CreateInput) (Config, string, error
 	if in.Validators < 1 {
 		return Config{}, "", fmt.Errorf("lab %s: need at least one validator", in.Name)
 	}
-	ports, err := allocatePorts(in.Validators, in.Profile.Profile.ExtraPorts)
-	if err != nil {
-		return Config{}, "", fmt.Errorf("lab %s: %w", in.Name, err)
-	}
-	if err := checkFree(ports); err != nil {
+	// A port that is taken already fails here, before the expensive steps.
+	// finish picks the ports the lab keeps.
+	if _, _, err := l.pickPorts(in.Validators, in.Profile.Profile.ExtraPorts, in.PortOffset); err != nil {
 		return Config{}, "", fmt.Errorf("lab %s: %w", in.Name, err)
 	}
 	bin, err := in.Binary(ctx)
@@ -176,9 +178,23 @@ func (l Labs) Create(ctx context.Context, in CreateInput) (Config, string, error
 			}
 		}()
 	}
-	b := builder{in: in, p: in.Profile.Profile, dir: dir, partial: partial, ports: ports, exported: exported, cosmovisor: cosmovisor, docker: in.Runtime == RuntimeDocker, subnet: subnet, cli: chainCLI{ctx: ctx, bin: bin, log: logFile}}
+	b := builder{in: in, p: in.Profile.Profile, dir: dir, partial: partial, exported: exported, cosmovisor: cosmovisor, docker: in.Runtime == RuntimeDocker, subnet: subnet, cli: chainCLI{ctx: ctx, bin: bin, log: logFile}}
 	c, err := b.build()
 	if err != nil {
+		return Config{}, "", fmt.Errorf("lab %s: %w (log: %s)", in.Name, err, logPath)
+	}
+	// Another create of this home may have published since the check
+	// above, so the ports are picked again while holding the home's ports
+	// lock, which every create holds from that pick until it publishes.
+	unlockPorts, err := lockPorts(filepath.Join(l.Dir, portsLock))
+	if err != nil {
+		return Config{}, "", fmt.Errorf("lab %s: %w", in.Name, err)
+	}
+	defer unlockPorts()
+	if b.ports, b.offset, err = l.pickPorts(in.Validators, in.Profile.Profile.ExtraPorts, in.PortOffset); err != nil {
+		return Config{}, "", fmt.Errorf("lab %s: %w", in.Name, err)
+	}
+	if err := b.finish(&c); err != nil {
 		return Config{}, "", fmt.Errorf("lab %s: %w (log: %s)", in.Name, err, logPath)
 	}
 	in.Reporter.Emit("lab.publish", "Publishing lab", progress.Started)
@@ -188,6 +204,25 @@ func (l Labs) Create(ctx context.Context, in CreateInput) (Config, string, error
 	published = true
 	in.Reporter.Emit("lab.publish", "Lab created", progress.Completed)
 	return c, dir, nil
+}
+
+// portsLock names the file in the labs directory that lockPorts locks. A
+// lab name cannot start with a dot.
+const portsLock = ".ports.lock"
+
+// lockPorts waits for an exclusive flock on path, so that the creates of
+// one home pick their ports and publish one at a time. The file stays:
+// removing it would let a waiter lock an unlinked file.
+func lockPorts(path string) (func(), error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return func() { _ = f.Close() }, nil
 }
 
 // lockName holds an exclusive flock so two creates of one name cannot
@@ -226,7 +261,10 @@ type builder struct {
 	p       profile.Profile
 	dir     string
 	partial string
-	ports   [][]Port
+	// ports are each node's ports, moved up by offset; finish needs them,
+	// build does not.
+	ports  [][]Port
+	offset int
 	// exported is the parsed chain state in fork mode.
 	exported   *exportedState
 	cosmovisor *Cosmovisor
@@ -237,6 +275,8 @@ type builder struct {
 	// ips are the nodes' addresses in subnet, set by configure.
 	ips []string
 	cli chainCLI
+	// noColor says that the chain's start command takes --log_no_color.
+	noColor bool
 }
 
 // exportedState is the exported genesis a fork lab takes over.
@@ -271,6 +311,8 @@ func loadExport(ctx context.Context, bin string, in ForkInput, report progress.R
 func (b *builder) home(i int) string { return filepath.Join(b.partial, nodeName(i)) }
 func (b *builder) keys() string      { return KeysDir(b.partial) }
 
+// build makes the nodes, keys, and genesis; nothing in them depends on the
+// lab's ports.
 func (b *builder) build() (Config, error) {
 	c := Config{
 		Name:       b.in.Name,
@@ -336,20 +378,28 @@ func (b *builder) build() (Config, error) {
 		return Config{}, err
 	}
 	b.in.Reporter.Emit("lab.genesis", "Genesis validated", progress.Completed)
+	b.noColor = b.cli.helpHas([]string{"start"}, "--log_no_color")
+	return c, nil
+}
+
+// finish writes the ports into the node configs and saves the lab, both
+// quick, since Create holds the home's ports lock meanwhile.
+func (b *builder) finish(c *Config) error {
+	c.PortOffset = b.offset
 	b.in.Reporter.Emit("lab.config", "Configuring validators", progress.Started)
 	if err := b.configure(c.Nodes); err != nil {
-		return Config{}, err
+		return err
 	}
 	b.in.Reporter.Emit("lab.config", "Validators configured", progress.Completed)
 	b.in.Reporter.Emit("lab.save", "Saving lab configuration", progress.Started)
 	if err := supervisor.SaveNodes(b.partial, b.nodeSpecs(c.Nodes)); err != nil {
-		return Config{}, err
+		return err
 	}
-	if err := Save(b.partial, c); err != nil {
-		return Config{}, err
+	if err := Save(b.partial, *c); err != nil {
+		return err
 	}
 	b.in.Reporter.Emit("lab.save", "Lab configuration saved", progress.Completed)
-	return c, nil
+	return nil
 }
 
 // addKeys creates every lab key in the shared test keyring and saves the
@@ -546,10 +596,21 @@ func genesisCoins(bond, fee string) string {
 	return bondBalance.String() + bond + "," + feeBalance.String() + fee
 }
 
+// inside returns the ports every node of a docker lab listens on in its
+// container: node0's without the lab's offset, so the defaults.
+func (b *builder) inside() []Port {
+	ports := make([]Port, len(b.ports[0]))
+	for i, p := range b.ports[0] {
+		p.Port -= b.offset
+		ports[i] = p
+	}
+	return ports
+}
+
 // configure writes every node's ports and peers. A host lab's nodes share
 // the host, so each listens on its own ports and dials the others on
 // 127.0.0.1. A docker lab's nodes each have their own address: all listen
-// on node0's ports, the defaults, on every interface, and dial each other
+// on the default ports on every interface, and dial each other
 // at the fixed address each has in the lab's network. Not by container
 // name: a node looks a peer's name up once per start, drops the peer when
 // its container does not exist at that moment, and keeps the address it
@@ -568,13 +629,13 @@ func (b *builder) configure(nodes []Node) error {
 	for i := range nodes {
 		s := nodeSettings{ports: b.ports[i], blockTime: b.p.BlockTime, feeDenom: b.p.FeeDenom, ownClient: b.cosmovisor != nil}
 		if b.docker {
-			s.ports, s.host, s.ownClient, s.clientChain = b.ports[0], "0.0.0.0", true, b.in.ChainID
+			s.ports, s.host, s.ownClient, s.clientChain = b.inside(), "0.0.0.0", true, b.in.ChainID
 		}
 		for j, other := range nodes {
 			switch {
 			case j == i:
 			case b.docker:
-				s.peers = append(s.peers, fmt.Sprintf("%s@%s:%d", other.NodeID, b.ips[j], portIn(b.ports[0], "p2p.laddr")))
+				s.peers = append(s.peers, fmt.Sprintf("%s@%s:%d", other.NodeID, b.ips[j], portIn(b.inside(), "p2p.laddr")))
 			default:
 				s.peers = append(s.peers, fmt.Sprintf("%s@127.0.0.1:%d", other.NodeID, portIn(b.ports[j], "p2p.laddr")))
 			}
@@ -589,7 +650,7 @@ func (b *builder) configure(nodes []Node) error {
 			if err := os.Symlink(filepath.Join("..", "keys", "keyring-test"), filepath.Join(b.home(i), "keyring-test")); err != nil {
 				return fmt.Errorf("configure %s: %w", nodes[i].Name, err)
 			}
-			// The node was configured with node0's ports; the lab records
+			// The node was configured with the default ports; the lab records
 			// the host port each one is published at.
 			for k, p := range ports {
 				ports[k].Port = portAt(b.ports[i], p)
@@ -612,12 +673,15 @@ func portAt(ports []Port, p Port) int {
 }
 
 func (b *builder) nodeSpecs(nodes []Node) []supervisor.NodeSpec {
-	noColor := b.cli.helpHas([]string{"start"}, "--log_no_color")
+	var inside []Port
+	if b.docker {
+		inside = b.inside()
+	}
 	var specs []supervisor.NodeSpec
 	for i, n := range nodes {
 		home := NodeHome(b.dir, n)
 		args := []string{"start", "--home", home}
-		if noColor {
+		if b.noColor {
 			args = append(args, "--log_no_color")
 		}
 		spec := supervisor.NodeSpec{
@@ -631,7 +695,7 @@ func (b *builder) nodeSpecs(nodes []Node) []supervisor.NodeSpec {
 		if b.docker {
 			c := &supervisor.Container{Name: supervisor.ContainerName(b.in.Name, n.Name), Image: b.in.Image, Network: supervisor.NetworkName(b.in.Name), Subnet: b.subnet, IP: b.ips[i]}
 			for _, p := range n.Ports {
-				c.Publish = append(c.Publish, fmt.Sprintf("127.0.0.1:%d:%d", p.Port, portAt(b.ports[0], p)))
+				c.Publish = append(c.Publish, fmt.Sprintf("127.0.0.1:%d:%d", p.Port, portAt(inside, p)))
 			}
 			spec.Container = c
 		}

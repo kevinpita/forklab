@@ -197,3 +197,78 @@ func checkCreateLog(t *testing.T, dir string) {
 	}
 	t.Logf("create.log is 0600 and holds none of %d mnemonics", len(keys))
 }
+
+// TestE2ETwoLabs runs two simd labs at the same time: each has its own
+// ports and answers under its name, a command without --lab is a usage
+// error that names both, and taking one down leaves the other running.
+func TestE2ETwoLabs(t *testing.T) {
+	pathProfile(t, "FORKLAB_SIMD", "simd", "0.53.8")
+	for _, name := range []string{"one", "two"} {
+		forklab(t, "lab", "create", name, "--profile", "simd", "--version", "0.53.8", "--validators", "2")
+		t.Cleanup(func() {
+			var out bytes.Buffer
+			_ = Run([]string{"lab", "down", name}, &out, &out)
+		})
+	}
+	l, err := labs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, _, err := l.Get("one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, _, err := l.Get("two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if two.PortOffset <= one.PortOffset || two.Nodes[0].RPCPort() != one.Nodes[0].RPCPort()-one.PortOffset+two.PortOffset {
+		t.Fatalf("lab one has port offset %d and RPC port %d, lab two %d and %d; want two in a later block", one.PortOffset, one.Nodes[0].RPCPort(), two.PortOffset, two.Nodes[0].RPCPort())
+	}
+	forklab(t, "lab", "up", "one")
+	forklab(t, "lab", "up", "two")
+
+	status := func(args ...string) (int, statusView, string) {
+		t.Helper()
+		code, stdout, _ := run(append([]string{"status", "--json"}, args...)...)
+		var env struct {
+			Data statusView `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+			t.Fatalf("status %v: %v\n%s", args, err, stdout)
+		}
+		return code, env.Data, stdout
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	// advances fails unless the lab's chain commits blocks from now on.
+	advances := func(c lab.Config) {
+		t.Helper()
+		code, st, stdout := status("--lab", c.Name)
+		if code != 0 || st.Lab != c.Name || st.Height < 1 || st.Nodes[0].RPCPort != c.Nodes[0].RPCPort() {
+			t.Fatalf("status --lab %s: exit %d\n%s", c.Name, code, stdout)
+		}
+		client, err := chain.New(fmt.Sprintf("http://127.0.0.1:%d", c.Nodes[0].RPCPort()), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.WaitHeight(ctx, st.Height+2); err != nil {
+			t.Fatalf("lab %s stopped at height %d: %v", c.Name, st.Height, err)
+		}
+	}
+	advances(one)
+	advances(two)
+	if code, _, stdout := status(); code != 2 || !strings.Contains(stdout, `"code":"usage"`) || !strings.Contains(stdout, "several labs are running: one, two") {
+		t.Fatalf("status without --lab while two labs run: exit %d, want the usage error 2 naming both\n%s", code, stdout)
+	}
+
+	forklab(t, "lab", "down", "one")
+	advances(two)
+	// With one lab left running, it is the default again.
+	if code, st, stdout := status(); code != 0 || st.Lab != "two" {
+		t.Fatalf("status without --lab after lab one went down: exit %d\n%s", code, stdout)
+	}
+	if code, _, stdout := status("--lab", "one"); code != 3 {
+		t.Fatalf("status --lab one after its down: exit %d, want 3\n%s", code, stdout)
+	}
+}

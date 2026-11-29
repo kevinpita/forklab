@@ -168,3 +168,202 @@ func TestStoppedLabDropsChainData(t *testing.T) {
 		t.Fatal("chain data of a stopped lab still shown")
 	}
 }
+
+// With several labs running the CLI has no default lab, so the TUI follows
+// one of them, names it in every command about a chain, and lets the user
+// move to another one.
+func TestSeveralRunningLabsFollowOneAndNameIt(t *testing.T) {
+	m := loadedModel(t, buildTheme("ansi", true))
+	m.w, m.h = 140, 40
+	labs := func(data string) {
+		m.loads[loadLabs].seq++
+		m.Update(resultMsg{kind: loadLabs, seq: m.loads[loadLabs].seq, res: Result{Data: []byte(data)}})
+	}
+	const two = `[{"name":"demo","mode":"fresh","validators":2,"running":true},{"name":"other","mode":"fresh","validators":2,"running":true},{"name":"third","mode":"fresh","validators":2,"running":false}]`
+	if got := m.forLab(Command{"node", "list"}).String(); got != "forklab node list --json" {
+		t.Fatalf("one running lab: %q, want the command without --lab", got)
+	}
+	labs(two)
+	if m.streamLab != "demo" || m.status == nil {
+		t.Fatalf("followed lab %q, status %+v; want demo kept with its status", m.streamLab, m.status)
+	}
+	for _, c := range []struct {
+		cmd  Command
+		want string
+	}{
+		{Command{"node", "list"}, "forklab node list --lab demo --json"},
+		{Command{"status", "-w"}, "forklab status -w --lab demo --json"},
+		{Command{"exec", "--", "q", "bank", "total"}, "forklab exec --lab demo --json -- q bank total"},
+		{Command{"upgrade", "recover", "--lab", "other", "--previous"}, "forklab upgrade recover --lab other --previous --json"},
+		{Command{"lab", "list"}, "forklab lab list --json"},
+		{Command{"lab", "down", "other"}, "forklab lab down other --json"},
+	} {
+		if got := m.forLab(c.cmd).String(); got != c.want {
+			t.Errorf("forLab(%v) = %q, want %q", []string(c.cmd), got, c.want)
+		}
+	}
+	press(m, "s")
+	if m.overlay != overlayConfirm || m.pending.cmd.String() != "forklab node stop 0 --lab demo --json" {
+		t.Fatalf("s on the Nodes panel: overlay %v pending %+v", m.overlay, m.pending)
+	}
+	press(m, "esc")
+
+	// A stopped lab starts while others run, and f moves the panels.
+	press(m, "6")
+	press(m, "j")
+	if v := ansi.Strip(m.render()); !strings.Contains(v, "The other panels show demo. Press f to show this one.") || strings.Contains(v, "usage") {
+		t.Fatalf("Labs panel on the lab that is not shown:\n%s", v)
+	}
+	press(m, "f")
+	if m.streamLab != "other" || m.status != nil || m.nodes != nil {
+		t.Fatalf("after f: followed %q, status %+v, nodes %+v; want other and nothing of demo", m.streamLab, m.status, m.nodes)
+	}
+	if got := m.forLab(Command{"gov", "list"}).String(); got != "forklab gov list --lab other --json" {
+		t.Errorf("after f: %q", got)
+	}
+	if labNotShown(m) {
+		t.Error("f still offered on the lab the panels show")
+	}
+	press(m, "j")
+	if !labCanStart(m) {
+		t.Fatal("u disabled for a stopped lab while other labs run")
+	}
+
+	// When the followed lab stops, the panels move to the one left, and
+	// the commands lose --lab again.
+	labs(`[{"name":"demo","mode":"fresh","validators":2,"running":true},{"name":"other","mode":"fresh","validators":2,"running":false}]`)
+	if m.streamLab != "demo" || m.several {
+		t.Fatalf("after other stopped: followed %q, several %v", m.streamLab, m.several)
+	}
+	if got := m.forLab(Command{"node", "list"}).String(); got != "forklab node list --json" {
+		t.Errorf("one lab left: %q, want the command without --lab", got)
+	}
+}
+
+// A confirm names the lab it was asked about, also when that lab is the
+// only one running: by the time the user answers, another lab may be the
+// one the CLI would pick. Before any lab is known it is not offered.
+func TestConfirmKeepsTheLabItWasAskedAbout(t *testing.T) {
+	m := emptyModel(t)
+	feed(t, m, loadNodes, "node_list_stopped.json")
+	if press(m, "s"); !nodeRunning(m) || m.overlay != overlayNone {
+		t.Fatalf("s before the lab list and status: node running %v, overlay %v; want no confirm", nodeRunning(m), m.overlay)
+	}
+	feedLabs(t, m, `[{"name":"one","running":true},{"name":"two","running":false}]`)
+	press(m, "s")
+	if m.overlay != overlayConfirm {
+		t.Fatalf("s on a running node of one: overlay %v, want the confirm", m.overlay)
+	}
+	if v := ansi.Strip(m.render()); !strings.Contains(v, "$ forklab node stop 0 --lab one --json") {
+		t.Errorf("confirm does not show the lab it stops a node of:\n%s", v)
+	}
+
+	// two starts and one stops through the CLI before the user answers.
+	feedLabs(t, m, `[{"name":"one","running":false},{"name":"two","running":true}]`)
+	if m.streamLab != "two" || m.several || m.overlay != overlayConfirm {
+		t.Fatalf("followed %q, several %v, overlay %v; want two alone with the confirm still open", m.streamLab, m.several, m.overlay)
+	}
+	if msg := runAction(t, m, press(m, "enter")); msg.res.Cmd.String() != "forklab node stop 0 --lab one --json" {
+		t.Fatalf("confirm ran %q, want node0 of one stopped", msg.res.Cmd)
+	}
+}
+
+// showStatus feeds the status stream an answer for lab, as the stream the
+// TUI runs now would.
+func showStatus(m *Model, lab string) {
+	m.Update(streamEvent{kind: streamStatus, session: m.streams[streamStatus].session, line: []byte(`{"lab":"` + lab + `","chain_id":"simd-1","height":11}`)})
+}
+
+// formLoaded reports whether the open form has asked for its options and
+// every answer is in.
+func formLoaded(m *Model) bool {
+	if m.form == nil || len(m.form.loads) == 0 {
+		return false
+	}
+	for _, st := range m.form.loads {
+		if !st.done {
+			return false
+		}
+	}
+	return true
+}
+
+// A form names the lab it opened on in its options, its preview, and its
+// run: by the time the user submits, that lab may have stopped and another
+// be the one the CLI would pick.
+func TestSendKeepsTheLabItOpenedOn(t *testing.T) {
+	m := emptyModel(t)
+	feedLabs(t, m, `[{"name":"one","running":true},{"name":"two","running":false}]`)
+	showStatus(m, "one")
+	press(m, "5")
+	cmd := press(m, "s")
+	if m.form == nil || m.form.spec.title != "Send tokens" {
+		t.Fatalf("s in Accounts: overlay %v, want the send form", m.overlay)
+	}
+	drive(t, m, cmd, func() bool { return formLoaded(m) && m.form.values()["denom"] != "" })
+	if o := m.form.fields[0].opts; len(o) != 2 || o[0].value != "alice" {
+		t.Errorf("From offers %+v, want the keys of one", o)
+	}
+	press(m, "tab", "right", "tab")
+	typeText(m, "1000")
+	const want = "forklab account send alice test1 1000axrp --lab one --json"
+	if v := ansi.Strip(m.render()); !strings.Contains(v, "$ "+want) {
+		t.Errorf("send form does not show the lab it sends on:\n%s", v)
+	}
+
+	// two starts and one stops through the CLI before the user submits.
+	feedLabs(t, m, `[{"name":"one","running":false},{"name":"two","running":true}]`)
+	showStatus(m, "two")
+	if m.shownLab() != "two" || m.overlay != overlayForm {
+		t.Fatalf("shown %q, overlay %v; want two shown with the form still open", m.shownLab(), m.overlay)
+	}
+	if v := ansi.Strip(m.render()); !strings.Contains(v, "$ "+want) {
+		t.Errorf("send form moved to two:\n%s", v)
+	}
+	if msg := runAction(t, m, press(m, "enter")); msg.res.Cmd.String() != want {
+		t.Fatalf("send ran %q, want %q", msg.res.Cmd, want)
+	}
+}
+
+// Restart on a version lists the versions of the lab it opened on and
+// restarts that lab's node, also when that lab is stopped and another one
+// runs by the time the user submits. Before any lab is known it runs
+// nothing, since the CLI would pick the lab.
+func TestRestartOnAVersionKeepsTheLabItOpenedOn(t *testing.T) {
+	m := emptyModel(t)
+	feed(t, m, loadNodes, "node_list_stopped.json")
+	cmd := press(m, "R")
+	if m.form == nil || m.form.spec.title != "Restart on a version" {
+		t.Fatalf("R on a node: overlay %v, want the restart form", m.overlay)
+	}
+	drive(t, m, cmd, func() bool { return formLoaded(m) })
+	if press(m, "enter"); len(m.running) != 0 {
+		t.Errorf("ran %q before any lab was known", m.running[0].cmd)
+	}
+	press(m, "esc")
+
+	feedLabs(t, m, `[{"name":"one","running":false}]`)
+	cmd = press(m, "R")
+	if m.form == nil || m.form.spec.title != "Restart on a version" {
+		t.Fatalf("R on a node of one: overlay %v, want the restart form", m.overlay)
+	}
+	drive(t, m, cmd, func() bool { return formLoaded(m) })
+	var versions []string
+	for _, o := range m.form.fields[1].opts {
+		versions = append(versions, o.value)
+	}
+	if got := strings.Join(versions, " "); got != "2.0.0 1.0.0" {
+		t.Errorf("versions %q, want the ones of one: 2.0.0 1.0.0", got)
+	}
+
+	// two is created and starts before the user submits.
+	feedLabs(t, m, `[{"name":"one","running":false},{"name":"two","running":true}]`)
+	showStatus(m, "two")
+	const want = "forklab node restart 0 --binary 2.0.0 --lab one --json"
+	if v := ansi.Strip(m.render()); !strings.Contains(v, "$ "+want) {
+		t.Errorf("restart form does not show the lab it restarts:\n%s", v)
+	}
+	if msg := runAction(t, m, press(m, "enter")); msg.res.Cmd.String() != want {
+		t.Fatalf("restart ran %q, want %q", msg.res.Cmd, want)
+	}
+}

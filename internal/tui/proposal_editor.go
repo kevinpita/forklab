@@ -28,41 +28,44 @@ func (m *Model) sizeProposalEditor() {
 	}
 }
 
+// cloneProposal clones the selected proposal from the lab the panels show.
+// The guard over an unsaved draft clones that same proposal from that lab
+// whatever the panels show by the time the user answers.
 func (m *Model) cloneProposal() tea.Cmd {
 	if m.proposalDraft != nil && m.proposalDraft.Action != 0 {
 		return nil
 	}
+	p, ok := m.selectedProposal()
+	if !ok {
+		return nil
+	}
+	draft := withLab(Command{"gov", "draft", strconv.FormatUint(p.ID, 10)}, m.formLab())
 	if m.proposalDraft != nil && m.proposalDraft.Dirty {
 		return m.openForm(&formSpec{title: "Replace unsaved proposal draft?", fields: []fieldSpec{{key: "draft", label: "Unsaved draft", kind: fieldSelect, def: "keep", options: []option{{"keep", "Keep current draft"}, {"discard", "Discard and clone"}}}}, build: func(values) Command {
-			p, _ := m.selectedProposal()
-			return Command{"gov", "draft", strconv.FormatUint(p.ID, 10)}
+			return draft
 		}, submit: func(v values) tea.Cmd {
 			m.form = nil
 			if v["draft"] != "discard" {
 				m.overlay = overlayProposal
 				return nil
 			}
-			return m.startProposalClone()
+			return m.startProposalClone(p.ID, draft)
 		}})
 	}
-	return m.startProposalClone()
+	return m.startProposalClone(p.ID, draft)
 }
 
-func (m *Model) startProposalClone() tea.Cmd {
-	p, ok := m.selectedProposal()
-	if !ok {
-		return nil
-	}
+func (m *Model) startProposalClone(id uint64, draft Command) tea.Cmd {
 	input := textarea.New()
 	input.CharLimit = 0
 	input.MaxHeight = 0
 	input.MaxWidth = 0
 	input.ShowLineNumbers = true
 	input.SetValue("")
-	m.proposalDraft = &proposalEditor{Input: input, Path: fmt.Sprintf("proposal-%d-draft.json", p.ID)}
+	m.proposalDraft = &proposalEditor{Input: input, Path: fmt.Sprintf("proposal-%d-draft.json", id)}
 	m.openOverlay(overlayProposal)
 	m.sizeProposalEditor()
-	cmd := m.exec(Command{"gov", "draft", strconv.FormatUint(p.ID, 10)}, false, 0)
+	cmd := m.exec(draft, false, 0)
 	m.proposalDraft.Action = m.actionSeq
 	return tea.Batch(cmd, m.proposalDraft.Input.Focus())
 }
