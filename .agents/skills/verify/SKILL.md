@@ -109,7 +109,7 @@ Tear down every run — including failed runs — with:
 What `cleanup` does:
 
 1. Stops only this run's `tmux` server (`-L fl-v-<run-id>`).
-2. Inside this run's network namespace, stops every lab in `$FORKLAB_HOME/labs` with `lab down` (falling back to `lab delete --force`). In a `--host-net` run it runs `lab delete --force` on every lab instead, which also removes a Docker lab's containers and network from the host engine.
+2. Inside this run's network namespace, stops every lab in `$FORKLAB_HOME/labs` with `lab down` (falling back to `lab delete --force`). In a `--host-net` run it runs `lab delete --force` on every lab instead, which also removes a Docker lab's containers and network from the host engine. If a delete fails, for example because `DOCKER_HOST` names a dead socket, `cleanup` prints `ok: false` with `undeleted_labs`, exits `1`, and keeps `/tmp/fl-v-<run-id>`: fix the engine access and run `cleanup` again.
 3. Terminates only exact PIDs recorded in `$FORKLAB_HOME/labs/**/node.pid` (and any `*.pid` file under the run's labs directory) if any survived. Never kills by process name (`pkill forklab`, `pkill exrpd`, etc.).
 4. Terminates only this run's network namespace holder PID (`$NETNS_PID`). A `--host-net` run has none.
 5. Removes only `/tmp/fl-v-<run-id>` (scratch home, config, symlinks).

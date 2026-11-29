@@ -587,6 +587,7 @@ cmd_cleanup() {
 
 	# 2. Stop every lab inside this run's FORKLAB_HOME.
 	# supervisor.sock is on the host filesystem, so lab down still works even if NETNS_PID already exited.
+	local undeleted=()
 	if [[ -d "$FORKLAB_HOME/labs" ]]; then
 		for lab_path in "$FORKLAB_HOME/labs"/*; do
 			[[ -d "$lab_path" ]] || continue
@@ -594,7 +595,9 @@ cmd_cleanup() {
 			lname=$(basename "$lab_path")
 			if [[ "${HOST_NET:-0}" -eq 1 ]]; then
 				# A Docker lab's network stays on the host engine until lab delete.
-				ns_exec "" "$FORKLAB_BIN" lab delete "$lname" --force >/dev/null 2>&1 || true
+				# A failed delete leaves containers or a network on the engine, so
+				# the run keeps its directory for a retry.
+				ns_exec "" "$FORKLAB_BIN" lab delete "$lname" --force >/dev/null 2>&1 || undeleted+=("$lname")
 			elif kill -0 "$NETNS_PID" 2>/dev/null; then
 				ns_exec "$NETNS_PID" "$FORKLAB_BIN" lab down "$lname" >/dev/null 2>&1 || \
 					ns_exec "$NETNS_PID" "$FORKLAB_BIN" lab delete "$lname" --force >/dev/null 2>&1 || true
@@ -625,6 +628,15 @@ cmd_cleanup() {
 		kill -TERM "$NETNS_PID" 2>/dev/null || true
 		sleep 0.1
 		kill -KILL "$NETNS_PID" 2>/dev/null || true
+	fi
+
+	if [[ ${#undeleted[@]} -gt 0 ]]; then
+		jq -n \
+			--arg run_id "$RUN_ID" \
+			--arg run_dir "$RUN_DIR" \
+			--argjson labs "$(printf '%s\n' "${undeleted[@]}" | jq -R . | jq -s .)" \
+			'{ok:false,run_id:$run_id,kept_run_dir:$run_dir,undeleted_labs:$labs,error:"lab delete --force failed; check that docker reaches the engine, then run cleanup again"}'
+		return 1
 	fi
 
 	# 5. Remove only the scratch directory, never EVIDENCE_DIR.
