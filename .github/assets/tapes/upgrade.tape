@@ -23,8 +23,8 @@ Escape
 Wait+Screen@180s /running +halted|swapping/
 Sleep 300ms
 Screenshot upgrade-halt.png
-Wait+Screen@180s /swapped[\s\S]*swapped/
-Sleep 4s
+Wait+Screen@180s /completed at [0-9]+[\s\S]*11\.2\.0[\s\S]*11\.2\.0/
+Sleep 1s
 Screenshot upgrade-swap.png
 
 Hide

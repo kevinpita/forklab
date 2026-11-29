@@ -98,7 +98,7 @@ step "upgrade.tape: schedule xrplevm 11.1.1 -> 11.2.0 from the TUI form"
 forklab lab create xrp --profile xrplevm --version 11.1.1 --validators 2 --chain-id xrplevm_1449999-1 >/dev/null
 forklab lab up xrp >/dev/null
 vhs -q tapes/upgrade.tape
-wait_for swapped 120 forklab upgrade status
+wait_for "completed at height" 120 forklab upgrade status
 forklab lab down xrp >/dev/null
 
 step "optimizing the hero GIF"

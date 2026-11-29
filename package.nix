@@ -20,6 +20,7 @@ buildGo127Module {
       ./cmd
       ./internal
       ./docs
+      ./examples/runbooks
       ./.agents/skills/forklab
     ];
   };
@@ -38,11 +39,13 @@ buildGo127Module {
 
   nativeBuildInputs = [ installShellFiles ];
 
-  # The skill links to ../../../docs, so keep the release archive layout.
+  # The skill links to ../../../docs and docs link to ../examples/runbooks,
+  # so keep the release archive layout.
   postInstall = ''
     share="$out/share/forklab"
-    mkdir -p "$share/.agents/skills"
+    mkdir -p "$share/.agents/skills" "$share/examples"
     cp -r docs "$share/docs"
+    cp -r examples/runbooks "$share/examples/runbooks"
     cp -r .agents/skills/forklab "$share/.agents/skills/forklab"
   ''
   + lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
