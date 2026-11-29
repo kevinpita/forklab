@@ -326,6 +326,7 @@ interrupted, run the restore again.
 
 `forklab lab reset <name>` wipes every node's chain data so the lab replays
 from genesis. Replaying needs the binary the lab was created with, so reset
-puts every node back on that version and forgets any pending upgrade. Keys and
+puts every node back on that version and forgets any pending upgrade and any
+upgrade height that `upgrade recover --previous` made the nodes skip. Keys and
 genesis stay. The lab must be down, or pass `--force` to bring it down first.
 Run the same rehearsal again after a reset.

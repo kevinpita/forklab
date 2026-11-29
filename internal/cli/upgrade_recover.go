@@ -308,21 +308,11 @@ func originalTargets(e labEnv, st supervisor.Response) ([]supervisor.UpgradeTarg
 }
 
 func recoveryArgs(args []string, height int64, skip bool) ([]string, error) {
-	var out []string
+	out, values := lab.SkipUpgradeArgs(args)
 	var heights []int64
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		value, matched := strings.CutPrefix(arg, "--unsafe-skip-upgrades=")
-		if arg == "--unsafe-skip-upgrades" {
-			i++
-			if i >= len(args) {
-				return nil, errors.New("--unsafe-skip-upgrades has no heights")
-			}
-			value, matched = args[i], true
-		}
-		if !matched {
-			out = append(out, arg)
-			continue
+	for _, value := range values {
+		if value == "" {
+			return nil, errors.New("--unsafe-skip-upgrades has no heights")
 		}
 		for _, part := range strings.Split(value, ",") {
 			h, err := strconv.ParseInt(part, 10, 64)

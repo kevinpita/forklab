@@ -22,7 +22,8 @@ esac
 `
 
 // TestResetRunsTheChainsCometReset resets a lab whose nodes were upgraded
-// to chaind-v2: the reset runs on, and restores, the creation binary.
+// to chaind-v2 and skip an upgrade height: the reset runs on, and restores,
+// the creation binary, and no node skips an upgrade of the replayed chain.
 func TestResetRunsTheChainsCometReset(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "chaind")
@@ -43,6 +44,8 @@ func TestResetRunsTheChainsCometReset(t *testing.T) {
 		})
 		c.Nodes = append(c.Nodes, Node{Index: i, Name: name, Version: "2.0.0"})
 	}
+	specs[0].Args = append(specs[0].Args, "--unsafe-skip-upgrades", "50")
+	specs[1].Args = append(specs[1].Args, "--unsafe-skip-upgrades=12,50")
 	specs[0].Cosmovisor = &supervisor.Cosmovisor{Path: bin, Name: "chaind"}
 	tree, info := filepath.Join(specs[0].Home, "cosmovisor"), filepath.Join(specs[0].Home, "data", "upgrade-info.json")
 	for _, d := range []string{filepath.Join(tree, "upgrades", "v2", "bin"), filepath.Dir(info)} {
@@ -76,6 +79,11 @@ func TestResetRunsTheChainsCometReset(t *testing.T) {
 	}
 	if after, err := supervisor.LoadNodes(dir); err != nil || after[0].Binary != bin || after[1].Binary != bin {
 		t.Errorf("nodes.json = %+v, %v; want both on %s", after, err, bin)
+	}
+	if after, err := supervisor.LoadNodes(dir); err != nil ||
+		!reflect.DeepEqual(after[0].Args, []string{"start", "--home", specs[0].Home}) ||
+		!reflect.DeepEqual(after[1].Args, []string{"start", "--home", specs[1].Home}) {
+		t.Errorf("nodes.json = %+v, %v; want no skipped upgrade heights", after, err)
 	}
 	if after, err := Load(dir); err != nil || after.Nodes[0].Version != "1.0.0" || after.Nodes[1].Version != "1.0.0" || after.Version != "1.0.0" {
 		t.Errorf("lab.yaml = %+v, %v; want every node back on 1.0.0", after, err)
