@@ -461,7 +461,7 @@ func (m *Model) overlayRun() tea.Cmd {
 // request runs a command binding, through the confirm overlay when it asks
 // for one.
 func (m *Model) request(b binding) tea.Cmd {
-	c := m.forLab(b.cmd(m))
+	c := b.command(m)
 	if b.confirm != "" {
 		m.pending = &pendingRun{cmd: c, prompt: fmt.Sprintf(b.confirm, m.selectionName()), danger: b.danger, show: b.show}
 		m.openOverlay(overlayConfirm)
@@ -664,10 +664,7 @@ func (m *Model) applyLoad(msg resultMsg) tea.Cmd {
 	case loadUpgrade:
 		m.upgrade = &upgradeStatus{}
 		err = json.Unmarshal(data, m.upgrade)
-		currentLab := m.streamLab
-		if m.status != nil {
-			currentLab = m.status.Lab
-		}
+		currentLab := m.shownLab()
 		if err == nil && currentLab != "" && m.upgrade.Lab != currentLab {
 			m.upgrade = nil
 		}
@@ -746,20 +743,62 @@ var labCommands = []string{"status", "consensus", "node", "account", "gov", "upg
 // several labs run. With one running lab the CLI finds it, and the command
 // stays as it is.
 func (m *Model) forLab(c Command) Command {
-	if !m.several || len(c) == 0 || !slices.Contains(labCommands, c[0]) {
+	if !m.several {
 		return c
 	}
-	end := len(c)
-	for i, a := range c {
+	return withLab(c, m.streamLab)
+}
+
+// shownLab is the lab the chain panels show: the one the status stream
+// answers for, else the one they follow. It is empty until either is known.
+func (m *Model) shownLab() string {
+	if m.status != nil {
+		return m.status.Lab
+	}
+	return m.streamLab
+}
+
+// formLab is the lab a form about a chain binds to when it opens: the one
+// the panels show, else the only lab there is, which a stopped lab's form
+// acts on. It is empty while neither is known.
+func (m *Model) formLab() string {
+	if l := m.shownLab(); l != "" {
+		return l
+	}
+	if len(m.labs) == 1 {
+		return m.labs[0].Name
+	}
+	return ""
+}
+
+// withLab names lab in a command about a lab's chain that names none yet,
+// before any --. An empty lab leaves the command as it is.
+func withLab(c Command, lab string) Command {
+	if lab == "" || scoped(c) {
+		return c
+	}
+	end := slices.Index(c, "--")
+	if end < 0 {
+		end = len(c)
+	}
+	return slices.Insert(slices.Clone(c), end, "--lab", lab)
+}
+
+// scoped reports whether c is not about a lab's chain or names its lab.
+// gov write only saves a file.
+func scoped(c Command) bool {
+	if len(c) == 0 || !slices.Contains(labCommands, c[0]) || slices.Equal(c[:min(len(c), 2)], Command{"gov", "write"}) {
+		return true
+	}
+	for _, a := range c {
 		if a == "--" {
-			end = i
-			break
+			return false
 		}
 		if a == "--lab" || strings.HasPrefix(a, "--lab=") {
-			return c
+			return true
 		}
 	}
-	return slices.Insert(slices.Clone(c), end, "--lab", m.streamLab)
+	return false
 }
 
 // offerWizard opens the first-lab wizard the first time the lab list turns

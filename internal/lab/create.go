@@ -101,8 +101,9 @@ func (l Labs) Create(ctx context.Context, in CreateInput) (Config, string, error
 	if in.Validators < 1 {
 		return Config{}, "", fmt.Errorf("lab %s: need at least one validator", in.Name)
 	}
-	ports, offset, err := l.pickPorts(in.Validators, in.Profile.Profile.ExtraPorts, in.PortOffset)
-	if err != nil {
+	// A port that is taken already fails here, before the expensive steps.
+	// finish picks the ports the lab keeps.
+	if _, _, err := l.pickPorts(in.Validators, in.Profile.Profile.ExtraPorts, in.PortOffset); err != nil {
 		return Config{}, "", fmt.Errorf("lab %s: %w", in.Name, err)
 	}
 	bin, err := in.Binary(ctx)
@@ -177,9 +178,23 @@ func (l Labs) Create(ctx context.Context, in CreateInput) (Config, string, error
 			}
 		}()
 	}
-	b := builder{in: in, p: in.Profile.Profile, dir: dir, partial: partial, ports: ports, offset: offset, exported: exported, cosmovisor: cosmovisor, docker: in.Runtime == RuntimeDocker, subnet: subnet, cli: chainCLI{ctx: ctx, bin: bin, log: logFile}}
+	b := builder{in: in, p: in.Profile.Profile, dir: dir, partial: partial, exported: exported, cosmovisor: cosmovisor, docker: in.Runtime == RuntimeDocker, subnet: subnet, cli: chainCLI{ctx: ctx, bin: bin, log: logFile}}
 	c, err := b.build()
 	if err != nil {
+		return Config{}, "", fmt.Errorf("lab %s: %w (log: %s)", in.Name, err, logPath)
+	}
+	// Another create of this home may have published since the check
+	// above, so the ports are picked again while holding the home's ports
+	// lock, which every create holds from that pick until it publishes.
+	unlockPorts, err := lockPorts(filepath.Join(l.Dir, portsLock))
+	if err != nil {
+		return Config{}, "", fmt.Errorf("lab %s: %w", in.Name, err)
+	}
+	defer unlockPorts()
+	if b.ports, b.offset, err = l.pickPorts(in.Validators, in.Profile.Profile.ExtraPorts, in.PortOffset); err != nil {
+		return Config{}, "", fmt.Errorf("lab %s: %w", in.Name, err)
+	}
+	if err := b.finish(&c); err != nil {
 		return Config{}, "", fmt.Errorf("lab %s: %w (log: %s)", in.Name, err, logPath)
 	}
 	in.Reporter.Emit("lab.publish", "Publishing lab", progress.Started)
@@ -189,6 +204,25 @@ func (l Labs) Create(ctx context.Context, in CreateInput) (Config, string, error
 	published = true
 	in.Reporter.Emit("lab.publish", "Lab created", progress.Completed)
 	return c, dir, nil
+}
+
+// portsLock names the file in the labs directory that lockPorts locks. A
+// lab name cannot start with a dot.
+const portsLock = ".ports.lock"
+
+// lockPorts waits for an exclusive flock on path, so that the creates of
+// one home pick their ports and publish one at a time. The file stays:
+// removing it would let a waiter lock an unlinked file.
+func lockPorts(path string) (func(), error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return func() { _ = f.Close() }, nil
 }
 
 // lockName holds an exclusive flock so two creates of one name cannot
@@ -227,8 +261,9 @@ type builder struct {
 	p       profile.Profile
 	dir     string
 	partial string
-	ports   [][]Port
-	// offset is what the lab's ports are moved up by.
+	// ports are each node's ports, moved up by offset; finish needs them,
+	// build does not.
+	ports  [][]Port
 	offset int
 	// exported is the parsed chain state in fork mode.
 	exported   *exportedState
@@ -240,6 +275,8 @@ type builder struct {
 	// ips are the nodes' addresses in subnet, set by configure.
 	ips []string
 	cli chainCLI
+	// noColor says that the chain's start command takes --log_no_color.
+	noColor bool
 }
 
 // exportedState is the exported genesis a fork lab takes over.
@@ -274,6 +311,8 @@ func loadExport(ctx context.Context, bin string, in ForkInput, report progress.R
 func (b *builder) home(i int) string { return filepath.Join(b.partial, nodeName(i)) }
 func (b *builder) keys() string      { return KeysDir(b.partial) }
 
+// build makes the nodes, keys, and genesis; nothing in them depends on the
+// lab's ports.
 func (b *builder) build() (Config, error) {
 	c := Config{
 		Name:       b.in.Name,
@@ -284,7 +323,6 @@ func (b *builder) build() (Config, error) {
 		CreatedAt:  time.Now().UTC().Truncate(time.Second),
 		Profile:    b.in.Profile.Snapshot(),
 		Cosmovisor: b.cosmovisor,
-		PortOffset: b.offset,
 	}
 	if b.docker {
 		c.Runtime, c.Image = RuntimeDocker, b.in.Image
@@ -340,20 +378,28 @@ func (b *builder) build() (Config, error) {
 		return Config{}, err
 	}
 	b.in.Reporter.Emit("lab.genesis", "Genesis validated", progress.Completed)
+	b.noColor = b.cli.helpHas([]string{"start"}, "--log_no_color")
+	return c, nil
+}
+
+// finish writes the ports into the node configs and saves the lab, both
+// quick, since Create holds the home's ports lock meanwhile.
+func (b *builder) finish(c *Config) error {
+	c.PortOffset = b.offset
 	b.in.Reporter.Emit("lab.config", "Configuring validators", progress.Started)
 	if err := b.configure(c.Nodes); err != nil {
-		return Config{}, err
+		return err
 	}
 	b.in.Reporter.Emit("lab.config", "Validators configured", progress.Completed)
 	b.in.Reporter.Emit("lab.save", "Saving lab configuration", progress.Started)
 	if err := supervisor.SaveNodes(b.partial, b.nodeSpecs(c.Nodes)); err != nil {
-		return Config{}, err
+		return err
 	}
-	if err := Save(b.partial, c); err != nil {
-		return Config{}, err
+	if err := Save(b.partial, *c); err != nil {
+		return err
 	}
 	b.in.Reporter.Emit("lab.save", "Lab configuration saved", progress.Completed)
-	return c, nil
+	return nil
 }
 
 // addKeys creates every lab key in the shared test keyring and saves the
@@ -627,7 +673,6 @@ func portAt(ports []Port, p Port) int {
 }
 
 func (b *builder) nodeSpecs(nodes []Node) []supervisor.NodeSpec {
-	noColor := b.cli.helpHas([]string{"start"}, "--log_no_color")
 	var inside []Port
 	if b.docker {
 		inside = b.inside()
@@ -636,7 +681,7 @@ func (b *builder) nodeSpecs(nodes []Node) []supervisor.NodeSpec {
 	for i, n := range nodes {
 		home := NodeHome(b.dir, n)
 		args := []string{"start", "--home", home}
-		if noColor {
+		if b.noColor {
 			args = append(args, "--log_no_color")
 		}
 		spec := supervisor.NodeSpec{

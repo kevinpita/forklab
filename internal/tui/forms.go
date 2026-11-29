@@ -2,7 +2,6 @@ package tui
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -216,39 +215,32 @@ func activeLab(labs []labInfo, followed string) (labInfo, bool) {
 	return labInfo{}, false
 }
 
-// labVersions lists the versions of the profile snapshot the active lab
+// labVersions lists the versions of the profile snapshot the form's lab
 // was created with, which is what upgrade and restart resolve against,
-// marking the ones its nodes run now.
+// marking the ones its nodes run now. It asks for that lab by name, also
+// once it stops, and lists nothing while no lab is known.
 func labVersions(m *Model) *source {
-	followed := m.streamLab
+	lab := m.formLab()
 	return &source{
-		cmd: func(values) Command { return Command{"lab", "list"} },
+		cmd: func(values) Command {
+			if lab == "" {
+				return nil
+			}
+			return Command{"lab", "show", lab}
+		},
 		parse: func(data json.RawMessage, _ values) ([]option, error) {
-			var labs []struct {
+			var l struct {
 				labInfo
 				Profile profileDoc `json:"profile"`
 			}
-			if err := json.Unmarshal(data, &labs); err != nil {
+			if err := json.Unmarshal(data, &l); err != nil {
 				return nil, err
 			}
-			infos := make([]labInfo, len(labs))
-			for i, l := range labs {
-				infos[i] = l.labInfo
+			var running []string
+			for _, n := range l.Nodes {
+				running = append(running, n.Version)
 			}
-			l, ok := activeLab(infos, followed)
-			if !ok {
-				return nil, errors.New("no running lab")
-			}
-			for _, x := range labs {
-				if x.Name == l.Name {
-					var running []string
-					for _, n := range l.Nodes {
-						running = append(running, n.Version)
-					}
-					return versionOptions(x.Profile, running), nil
-				}
-			}
-			return nil, nil
+			return versionOptions(l.Profile, running), nil
 		},
 	}
 }

@@ -38,7 +38,7 @@ func fixture(argv string) int {
 	switch argv {
 	case "node list --json":
 		file("node_list_stopped.json")
-	case "node stop 0 --json", "node start 1 --json":
+	case "node stop 0 --lab demo --json", "node stop 0 --lab one --json", "node start 1 --json":
 		file("node_list_stopped.json")
 	case "node stop 7 --json":
 		file("err_node.json")
@@ -58,6 +58,18 @@ func fixture(argv string) int {
 		file("profile_show.json")
 	case "lab list --json":
 		file("lab_list.json")
+	case "lab show demo --json":
+		file("lab_show.json")
+	case "lab show one --json":
+		fmt.Println(`{"ok":true,"data":{"name":"one","running":false,"profile":{"name":"p","binaries":{"1.0.0":{"path":"/a"},"2.0.0":{"path":"/b"}}},"nodes":[{"index":0,"name":"node0","version":"1.0.0"},{"index":1,"name":"node1","version":"1.0.0"}]}}`)
+	case "node list --lab one --json":
+		file("node_list_stopped.json")
+	case "node restart 0 --binary 2.0.0 --lab one --json":
+		file("node_list_stopped.json")
+	case "account list --lab one --json":
+		fmt.Println(`{"ok":true,"data":[{"name":"alice","address":"cosmos1alice","balances":[{"denom":"axrp","amount":"5000"}]},{"name":"test1","address":"cosmos1test1","balances":[]}]}`)
+	case "account send alice test1 1000axrp --lab one --json":
+		fmt.Println(`{"ok":true,"data":{}}`)
 	case "account list --json":
 		file("account_list.json")
 	case "gov list --json":

@@ -99,3 +99,35 @@ func TestProposalCloneEditSaveRetainsDraftAndNeverSubmits(t *testing.T) {
 		}
 	}
 }
+
+// The replace guard clones the proposal it asked about, from the lab it
+// asked on, even after the panels moved to another lab with other
+// proposals.
+func TestProposalReplaceClonesWhatItAskedAbout(t *testing.T) {
+	m := loadedModel(t, buildTheme("ansi", true))
+	m.panel = panelProposals
+	m.w, m.h = 100, 35
+	press(m, "C")
+	d := m.proposalDraft
+	m.proposalEditorDone(actionMsg{id: d.Action, res: Result{Cmd: Command{"gov", "draft", "1"}, Data: json.RawMessage(`{"messages":[],"title":"A","summary":"A","metadata":"A","deposit":"10stake"}`)}})
+	press(m, "esc")
+	press(m, "C")
+	if m.form == nil {
+		t.Fatal("no replacement guard")
+	}
+	fill(m.form, map[string]string{"draft": "discard"})
+	const want = "forklab gov draft 1 --lab demo --json"
+
+	feedLabs(t, m, `[{"name":"demo","running":false},{"name":"other","running":true}]`)
+	m.loads[loadProposals].seq++
+	m.Update(resultMsg{kind: loadProposals, seq: m.loads[loadProposals].seq, res: Result{Data: []byte(`[{"id":7,"title":"other's","status":"VOTING_PERIOD"}]`)}})
+	if p, _ := m.selectedProposal(); p.ID != 7 || m.form == nil {
+		t.Fatalf("selected proposal %d, form %v; want other's 7 with the guard still open", p.ID, m.form)
+	}
+	if v := ansi.Strip(m.render()); !strings.Contains(v, "$ "+want) {
+		t.Errorf("replace guard does not show the proposal it asked about:\n%s", v)
+	}
+	if msg := runAction(t, m, m.formSubmit()); msg.res.Cmd.String() != want {
+		t.Fatalf("replace cloned %q, want %q", msg.res.Cmd, want)
+	}
+}

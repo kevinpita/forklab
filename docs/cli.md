@@ -56,6 +56,11 @@ fails when one of the ports is not free. `lab show` prints the offset and
 every port, and `port_offset` and `nodes[].ports` hold them in
 `lab show --json` and `lab list --json`.
 
+Creates that run at the same time in one forklab home take their ports one
+after the other just before each publishes its lab: one that finds its
+block taken by then moves to the next free block, and one given
+`--port-offset` fails.
+
 A lab created by a forklab without port offsets keeps the ports it has.
 Two labs under two forklab homes (`FORKLAB_HOME`) do not see each other's
 records: only the check for a listening port keeps them apart, so create the

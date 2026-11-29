@@ -208,13 +208,25 @@ func (b binding) opens(fn func(*Model) *formSpec) binding {
 	return b
 }
 
-func (b binding) enabled(m *Model) bool { return b.when == nil || b.when(m) }
+// enabled also needs a confirm's command to name its lab, which it cannot
+// before the panels know which lab they show.
+func (b binding) enabled(m *Model) bool {
+	return (b.when == nil || b.when(m)) && (b.confirm == "" || scoped(b.command(m)))
+}
 
 // command is what the binding runs now; a form's shows its defaults with
-// the fields still to fill in capitals.
+// the fields still to fill in capitals, on the lab the form would bind to.
+// A confirm's command names the lab the panels show even when it is the
+// only one running: the CLI's default may be another lab by the time the
+// user answers.
 func (b binding) command(m *Model) Command {
-	if b.form != nil {
-		return m.forLab(newForm(m.th, 0, b.form(m)).command())
+	switch {
+	case b.form != nil:
+		f := newForm(m.th, 0, b.form(m))
+		f.lab = m.formLab()
+		return f.command()
+	case b.confirm != "":
+		return withLab(b.cmd(m), m.shownLab())
 	}
 	return m.forLab(b.cmd(m))
 }
