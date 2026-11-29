@@ -59,15 +59,16 @@ Press `?` for the keys of the focused panel.
 | Proposals | `Enter` scroll details, `n` new proposal, `v` vote, `s` export record, `C` clone, `E` reopen draft, `S` submit saved file |
 | Upgrades | `u` schedule, `X` cancel |
 | Accounts | `s` send |
-| Labs | `n` new, `u` up, `d` down, `R` reset, `D` delete, `m` keys and mnemonics |
+| Labs | `n` new, `u` up, `d` down, `R` reset, `D` delete, `m` keys and mnemonics, `s` save a checkpoint, `r` restore one, `C` list checkpoints, `X` delete one |
 | Profiles | `n` new, `i` import from the chain registry, `e` edit, `v` validate, `D` delete |
 | Binaries | `f` fetch, `b` build |
 
 ## Forms
 
-Forms cover a new lab, a new, imported, or edited profile, an upgrade schedule, a send, a
-proposal, a vote, a restart on a version, and a binary fetch or build. Every
-form shows the exact command it will run and updates it as you type. `Tab`
+Forms cover a new lab, a new, imported, or edited profile, an upgrade schedule,
+a send, a proposal, a vote, a restart on a version, a checkpoint save, restore,
+or delete, and a binary fetch or build. Every form shows the exact command it
+will run and updates it as you type. `Tab`
 and `Shift+Tab` move between fields. Arrow keys change a choice; left and right
 move the cursor in text fields. In the first-run wizard, `Enter` and `Tab`
 validate the answer and move forward. `Shift+Tab` goes back, and `Enter` on

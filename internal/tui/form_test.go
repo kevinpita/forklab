@@ -620,3 +620,31 @@ func TestAnotherLabRestartsTheChainStreams(t *testing.T) {
 		t.Fatalf("status still shows %+v after xrpl started", m.status)
 	}
 }
+
+// The Labs panel saves, restores, and deletes checkpoints of the selected
+// lab, with --force only when the form asks for it.
+func TestCheckpointForms(t *testing.T) {
+	m := loadedModel(t, buildTheme("ansi", true))
+	m.panel = panelLabs
+	l, _ := m.selectedLab()
+	for _, tc := range []struct {
+		key  string
+		fill map[string]string
+		want Command
+	}{
+		{"s", map[string]string{"name": "pre"}, Command{"lab", "checkpoint", "save", l.Name, "pre"}},
+		{"s", map[string]string{"name": "pre", "force": "true"}, Command{"lab", "checkpoint", "save", l.Name, "pre", "--force"}},
+		{"r", map[string]string{"name": "pre", "force": "true"}, Command{"lab", "checkpoint", "restore", l.Name, "pre", "--force"}},
+		{"X", map[string]string{"name": "pre"}, Command{"lab", "checkpoint", "delete", l.Name, "pre"}},
+	} {
+		press(m, tc.key)
+		if m.overlay != overlayForm {
+			t.Fatalf("%s opened no form", tc.key)
+		}
+		fill(m.form, tc.fill)
+		if got := m.form.command(); got.String() != tc.want.String() {
+			t.Errorf("%s with %v runs %v, want %v", tc.key, tc.fill, got, tc.want)
+		}
+		press(m, "esc")
+	}
+}

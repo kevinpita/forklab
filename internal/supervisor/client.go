@@ -178,7 +178,7 @@ func EnsureRunning(ctx context.Context, labDir string, spawn Spawner) (*Client, 
 	}
 	if f, err := lockActive(labDir); err == nil {
 		_ = f.Close()
-	} else if !errors.Is(err, errLocked) {
+	} else if !errors.Is(err, ErrLocked) {
 		return nil, err
 	}
 	paths := Paths{labDir}

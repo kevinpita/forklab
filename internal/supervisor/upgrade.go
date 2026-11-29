@@ -410,16 +410,8 @@ func (s *supervisor) replaceUpgrade(expected, up *Upgrade) error {
 		if err := PlanName(up.Name); err != nil {
 			return err
 		}
-		if up.Recovery == nil {
-			if err := isExecutable(up.Binary); err != nil {
-				return err
-			}
-		} else {
-			for _, target := range up.Recovery.Targets {
-				if err := isExecutable(target.Binary); err != nil {
-					return err
-				}
-			}
+		if err := up.executables(); err != nil {
+			return err
 		}
 	}
 	s.planOps.Lock()
@@ -589,6 +581,50 @@ func isExecutable(path string) error {
 	}
 	if info.IsDir() || info.Mode()&0o111 == 0 {
 		return fmt.Errorf("%s is not an executable file", path)
+	}
+	return nil
+}
+
+// executables checks the binaries the plan starts nodes on: its own, or the
+// targets of its recovery.
+func (u *Upgrade) executables() error {
+	if u.Recovery == nil {
+		return isExecutable(u.Binary)
+	}
+	for _, target := range u.Recovery.Targets {
+		if err := isExecutable(target.Binary); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CheckExecutables fails when a file that dir's nodes.json or pending
+// upgrade names to run is no longer an executable: each node's binary, its
+// cosmovisor, and the binaries of the plan. dir is a lab, or a checkpoint
+// of one, which holds the same two files.
+func CheckExecutables(dir string) error {
+	specs, err := LoadNodes(dir)
+	if err != nil {
+		return err
+	}
+	for _, s := range specs {
+		files := []string{s.Binary}
+		if s.Cosmovisor != nil {
+			files = append(files, s.Cosmovisor.Path)
+		}
+		for _, f := range files {
+			if err := isExecutable(f); err != nil {
+				return fmt.Errorf("%s: %w", s.Name, err)
+			}
+		}
+	}
+	up, err := LoadUpgrade(dir)
+	if err != nil || up == nil {
+		return err
+	}
+	if err := up.executables(); err != nil {
+		return fmt.Errorf("upgrade %q: %w", up.Name, err)
 	}
 	return nil
 }

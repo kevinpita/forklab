@@ -13,6 +13,10 @@ gov show
 gov submit
 gov vote
 gov write
+lab checkpoint delete
+lab checkpoint list
+lab checkpoint restore
+lab checkpoint save
 lab create
 lab delete
 lab down

@@ -105,7 +105,9 @@ and `--no-auto-swap` leaves the binary changes to the operator.
 when the chain is down. `upgrade recover` also supports a stopped chain:
 `--previous` switches binaries and skips the failed height, while `--version`
 retries with a profile version. Recovery restarts validators and verifies
-fresh blocks. It does not restore a database checkpoint. In a lab created
+fresh blocks. It does not restore a database checkpoint: only
+`lab checkpoint restore <lab> <name>` returns to an earlier state, one that
+`lab checkpoint save <lab> <name>` copied before. In a lab created
 with `--cosmovisor`, cosmovisor swaps the binary and the node keeps its pid,
 or its container on the docker runtime, where a node has no pid.
 forklab only puts the binary where cosmovisor looks. It puts nothing there
@@ -131,6 +133,18 @@ or queries. Compare committed application heights, since the block store may
 already contain H+1. Pause cannot rewind. A pause survives recipe completion,
 failure, or cancellation. Resume explicitly with `lab resume <lab>` when the
 task calls for blocks to continue. Historical store reads depend on pruning.
+
+To repeat an upgrade from identical state, save a checkpoint before it and
+restore it afterwards: `lab checkpoint save <lab> <name>`, then
+`lab checkpoint restore <lab> <name>`. Both need the lab down and refuse a
+running one unless `--force` brings it down, and both leave it down. On
+`save`, `--force` also replaces a checkpoint of the same name. A restore
+discards every block and transaction made after the save, and brings back
+the pending upgrade plan, node binaries, and pause of that moment. Check
+`lab checkpoint list <lab> --json` for the `height`, node versions, and
+pending `upgrade` of each checkpoint before you restore one, then run
+`lab up` and verify with `status` and `upgrade status`. Read
+[checkpoints](upgrades.md#checkpoints).
 
 ## Verify the requested outcome
 

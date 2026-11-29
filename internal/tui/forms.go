@@ -882,6 +882,62 @@ func pauseSpec(m *Model) *formSpec {
 	return &formSpec{title: "Pause at exact height", fields: []fieldSpec{{key: "height", label: "Committed H", kind: fieldNumber, hint: "the halt barrier keeps query APIs available"}}, build: func(v values) Command { return Command{"lab", "pause", l.Name, "--height", v["height"]} }}
 }
 
+// forceField is the --force of a command that needs the lab down.
+func forceField(hint string) fieldSpec {
+	return fieldSpec{key: "force", label: "Force", kind: fieldToggle, hint: hint}
+}
+
+func withForce(c Command, v values) Command {
+	if v["force"] == "true" {
+		c = append(c, "--force")
+	}
+	return c
+}
+
+func checkpointSaveSpec(m *Model) *formSpec {
+	l, _ := m.selectedLab()
+	return &formSpec{title: "Save checkpoint", fields: []fieldSpec{
+		{key: "name", label: "Name", kind: fieldText, placeholder: "pre-upgrade", hint: "the lab stays down afterwards; start it with u"},
+		forceField("stop a running lab first, and replace a checkpoint of this name"),
+	}, build: func(v values) Command {
+		return withForce(Command{"lab", "checkpoint", "save", l.Name, v["name"]}, v)
+	}}
+}
+
+// checkpointSpec restores or deletes one of the selected lab's checkpoints.
+func checkpointSpec(verb string) func(*Model) *formSpec {
+	return func(m *Model) *formSpec {
+		l, _ := m.selectedLab()
+		checkpoints := &source{
+			cmd: func(values) Command { return Command{"lab", "checkpoint", "list", l.Name} },
+			parse: func(data json.RawMessage, _ values) ([]option, error) {
+				var cps []struct {
+					Name   string `json:"name"`
+					Height int64  `json:"height"`
+				}
+				if err := json.Unmarshal(data, &cps); err != nil {
+					return nil, err
+				}
+				opts := make([]option, 0, len(cps))
+				for _, cp := range cps {
+					opts = append(opts, option{value: cp.Name, label: cp.Name + "  height " + strconv.FormatInt(cp.Height, 10)})
+				}
+				return opts, nil
+			},
+		}
+		spec := &formSpec{title: "Delete checkpoint", fields: []fieldSpec{{key: "name", label: "Checkpoint", kind: fieldSelect, src: checkpoints}}}
+		if verb == "restore" {
+			spec.title = "Restore checkpoint"
+			spec.fields[0].hint = "the lab returns to this state and stays down; start it with u"
+			spec.fields = append(spec.fields, forceField("stop a running lab first"))
+		}
+		spec.build = func(v values) Command {
+			return withForce(Command{"lab", "checkpoint", verb, l.Name, v["name"]}, v)
+		}
+		return spec
+	}
+}
+
 func storeSpec(*Model) *formSpec {
 	return &formSpec{title: "Inspect raw store", show: true, fields: []fieldSpec{
 		{key: "module", label: "Module store", kind: fieldText, def: "bank"},

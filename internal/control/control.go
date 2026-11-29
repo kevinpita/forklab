@@ -20,6 +20,10 @@ import (
 
 const stateFile = "pause.json"
 
+// StatePath is the file that holds a lab's pause, present only while one is
+// armed or in effect.
+func StatePath(dir string) string { return filepath.Join(dir, stateFile) }
+
 // State retains original arguments before changing any process, so a failed
 // or interrupted pause is recoverable with Resume, even after daemon adoption.
 type State struct {
@@ -29,7 +33,7 @@ type State struct {
 }
 
 func Load(dir string) (*State, error) {
-	data, err := os.ReadFile(filepath.Join(dir, stateFile))
+	data, err := os.ReadFile(StatePath(dir))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -60,7 +64,7 @@ func save(dir string, s State) error {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), filepath.Join(dir, stateFile))
+	return os.Rename(f.Name(), StatePath(dir))
 }
 
 func lock(dir string) (func(), error) {
@@ -260,7 +264,7 @@ func (c Controller) Resume(ctx context.Context) error {
 			return fmt.Errorf("resume: %w; recovery state retained", err)
 		}
 	}
-	return os.Remove(filepath.Join(c.Dir, stateFile))
+	return os.Remove(StatePath(c.Dir))
 }
 
 // Clear restores normal arguments for a stopped lab before resetting data.
@@ -282,5 +286,5 @@ func Clear(dir string) error {
 	if err := supervisor.SaveNodes(dir, specs); err != nil {
 		return err
 	}
-	return os.Remove(filepath.Join(dir, stateFile))
+	return os.Remove(StatePath(dir))
 }

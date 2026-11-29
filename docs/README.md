@@ -29,7 +29,8 @@ forklab runs one lab at a time. Many labs and profiles can exist on disk.
 - [Fork mode](fork-mode.md). Labs that take over mainnet state from a
   snapshot.
 - [Upgrades](upgrades.md). Scheduling an upgrade, automatic and manual binary
-  swaps, cancelling, and resetting a lab after an upgrade.
+  swaps, cancelling, checkpoints to run an upgrade again, and resetting a lab
+  after an upgrade.
 - [Docker runtime](docker.md). Labs that run each validator in its own
   container: logging in, names and ports, the image, file ownership, and
   limits.
