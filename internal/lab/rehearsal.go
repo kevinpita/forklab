@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/kevinpita/forklab/internal/profile"
@@ -99,23 +100,9 @@ func (b *builder) forkRehearsal(c *Config) error {
 		return err
 	}
 	r := b.in.Fork.Rehearsal
-	start := ""
-	if !r.Start.IsZero() {
-		start = r.Start.UTC().Format(time.RFC3339Nano)
-	}
-	cmd := exec.CommandContext(b.cli.ctx, helper, "prepare", b.partial, b.dir, b.cli.bin, r.RPC, strconv.FormatInt(r.Height, 10), start, strconv.Itoa(r.Rate))
-	var stderr stderrTail
-	cmd.Stderr = io.MultiWriter(b.cli.log, &stderr)
-	out, err := cmd.Output()
+	result, err := b.prepareRehearsal(helper, r)
 	if err != nil {
-		if detail := lastLine(string(stderr)); detail != "" {
-			return fmt.Errorf("prepare rehearsal: %w: %s", err, detail)
-		}
-		return fmt.Errorf("prepare rehearsal: %w", err)
-	}
-	var result rehearsalResult
-	if err := json.Unmarshal(out, &result); err != nil {
-		return fmt.Errorf("prepare rehearsal output: %w", err)
+		return err
 	}
 	hash, err := hex.DecodeString(result.AppHash)
 	if err != nil || len(hash) != 32 || result.Height <= 0 || result.FirstTime.IsZero() || len(result.Operators) != len(c.Nodes) || len(result.Addresses) != len(c.Nodes) {
@@ -159,6 +146,30 @@ func (b *builder) forkRehearsal(c *Config) error {
 	}
 	b.in.Reporter.Emit("lab.rehearsal", "Rehearsal prepared", progress.Completed)
 	return nil
+}
+
+func (b *builder) prepareRehearsal(helper string, r *RehearsalInput) (rehearsalResult, error) {
+	start := ""
+	if !r.Start.IsZero() {
+		start = r.Start.UTC().Format(time.RFC3339Nano)
+	}
+	cmd := exec.CommandContext(b.cli.ctx, helper, "prepare", b.partial, b.dir, b.cli.bin, r.RPC, strconv.FormatInt(r.Height, 10), start, strconv.Itoa(r.Rate))
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 15 * time.Second
+	var stderr stderrTail
+	cmd.Stderr = io.MultiWriter(b.cli.log, &stderr)
+	out, err := cmd.Output()
+	if err != nil {
+		if detail := lastLine(string(stderr)); detail != "" {
+			return rehearsalResult{}, fmt.Errorf("prepare rehearsal: %w: %s", err, detail)
+		}
+		return rehearsalResult{}, fmt.Errorf("prepare rehearsal: %w", err)
+	}
+	var result rehearsalResult
+	if err := json.Unmarshal(out, &result); err != nil {
+		return rehearsalResult{}, fmt.Errorf("prepare rehearsal output: %w", err)
+	}
+	return result, nil
 }
 
 type stderrTail []byte
