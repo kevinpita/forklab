@@ -31,7 +31,7 @@ What `launch` creates from an empty state:
 
 Pass `--no-lab` when verifying clean-slate journeys such as the TUI first-run wizard or fresh `lab create`.
 
-Pass `--host-net` only to drive Docker-runtime labs. It skips step 4, so every command of the run uses the host network and the `docker` command of your shell, and it implies `--no-lab`: the recipe creates its own Docker lab.
+Pass `--host-net` only to drive Docker-runtime labs. It skips step 4, so every command of the run uses the host network, and it implies `--no-lab`: the recipe creates its own Docker lab. `launch` records the Docker endpoint that `DOCKER_HOST` or the active Docker context names at that moment, and every later `cli`, `tui-start`, `doctor`, and `cleanup` of the run uses that endpoint, whatever `DOCKER_HOST` or `DOCKER_CONTEXT` the caller has then.
 
 **Isolation rules:**
 
@@ -109,7 +109,7 @@ Tear down every run — including failed runs — with:
 What `cleanup` does:
 
 1. Stops only this run's `tmux` server (`-L fl-v-<run-id>`).
-2. Inside this run's network namespace, stops every lab in `$FORKLAB_HOME/labs` with `lab down` (falling back to `lab delete --force`). In a `--host-net` run it runs `lab delete --force` on every lab instead, which also removes a Docker lab's containers and network from the host engine. If a delete fails, for example because `DOCKER_HOST` names a dead socket, `cleanup` prints `ok: false` with `undeleted_labs`, exits `1`, and keeps `/tmp/fl-v-<run-id>`: fix the engine access and run `cleanup` again.
+2. Inside this run's network namespace, stops every lab in `$FORKLAB_HOME/labs` with `lab down` (falling back to `lab delete --force`). In a `--host-net` run it runs `lab delete --force` on every lab instead, against the Docker endpoint recorded at launch, which also removes a Docker lab's containers and network from that engine. If a delete fails, for example because that engine no longer answers, `cleanup` prints `ok: false` with `undeleted_labs`, exits `1`, and keeps `/tmp/fl-v-<run-id>`: bring the engine back and run `cleanup` again.
 3. Terminates only exact PIDs recorded in `$FORKLAB_HOME/labs/**/node.pid` (and any `*.pid` file under the run's labs directory) if any survived. Never kills by process name (`pkill forklab`, `pkill exrpd`, etc.).
 4. Terminates only this run's network namespace holder PID (`$NETNS_PID`). A `--host-net` run has none.
 5. Removes only `/tmp/fl-v-<run-id>` (scratch home, config, symlinks).

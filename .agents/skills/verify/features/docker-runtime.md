@@ -32,5 +32,5 @@ Preconditions:
 
 - A host-network run is not isolated from the host: the lab publishes its ports on host `127.0.0.1` and its containers and network use host-wide names. Use it only for Docker labs, one unique lab name per run.
 - `lab down` keeps the lab's network on the engine; only `lab delete` removes it. `cleanup` of a host-network run therefore deletes every lab of the run.
-- `DOCKER_HOST` must name a live socket in the shell that runs `verify-forklab`. A stale value makes `doctor` report `docker_ok: false`.
+- `launch --host-net` pins the run to the Docker endpoint that `DOCKER_HOST` or the active context names at launch. A stale `DOCKER_HOST` at launch pins a dead endpoint, and `doctor` then reports `docker_ok: false`: clean up and launch again with a live endpoint.
 - `docker exec` into a node's container failed from a sandboxed agent shell on rootless Podman with `crun: write to /proc/self/oom_score_adj: Permission denied`. That is the shell's limit, not the lab's: report the login path as not driven, not as broken.

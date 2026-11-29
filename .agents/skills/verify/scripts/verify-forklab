@@ -34,7 +34,10 @@ ns_exec() {
 	local pid=$1
 	shift
 	if [[ "${HOST_NET:-0}" -eq 1 ]]; then
-		env \
+		# Pinned to the engine launch recorded, whatever DOCKER_HOST or
+		# DOCKER_CONTEXT the caller has now.
+		env -u DOCKER_CONTEXT \
+			DOCKER_HOST="$DOCKER_ENDPOINT" \
 			FORKLAB_HOME="$FORKLAB_HOME" \
 			FORKLAB_CONFIG_DIR="$FORKLAB_CONFIG_DIR" \
 			PATH="$REPO_ROOT/bin:$PATH" \
@@ -140,6 +143,14 @@ cmd_launch() {
 	# A --host-net run has no namespace: NETNS_PID stays empty, never 0, and
 	# every use of it is behind HOST_NET.
 	HOST_NET=$host_net
+	DOCKER_ENDPOINT=""
+	if [[ "$host_net" -eq 1 ]]; then
+		DOCKER_ENDPOINT=$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)
+		if [[ -z "$DOCKER_ENDPOINT" ]]; then
+			rm -rf "$run_dir"
+			die "--host-net: cannot resolve the docker endpoint (docker context inspect failed)"
+		fi
+	fi
 	local netns_pid="" ready=0
 	if [[ "$host_net" -eq 0 ]]; then
 		# Start a detached private user+network namespace holder with loopback up.
@@ -252,6 +263,7 @@ FORKLAB_HOME=$(printf '%q' "$run_dir/h")
 FORKLAB_CONFIG_DIR=$(printf '%q' "$run_dir/c")
 NETNS_PID=$(printf '%q' "$netns_pid")
 HOST_NET=$(printf '%q' "$host_net")
+DOCKER_ENDPOINT=$(printf '%q' "$DOCKER_ENDPOINT")
 TMUX_SOCKET=$(printf '%q' "fl-v-$run_id")
 TMUX_BIN=$(printf '%q' "$tmux_bin")
 LAB_NAME=$(printf '%q' "$seeded_lab")
@@ -308,11 +320,11 @@ cmd_doctor() {
 	if [[ "${HOST_NET:-0}" -eq 1 ]]; then
 		# No namespace to check: the run exists for Docker labs, so the engine must answer.
 		loopback_ok=null
-		if docker version >/dev/null 2>&1; then
+		if ns_exec "" docker version >/dev/null 2>&1; then
 			docker_ok=true
 		else
 			docker_ok=false
-			errors+=("the docker command does not reach an engine (docker version failed)")
+			errors+=("the docker command does not reach the engine recorded at launch ($DOCKER_ENDPOINT)")
 		fi
 	elif ! kill -0 "$NETNS_PID" 2>/dev/null; then
 		errors+=("netns holder pid $NETNS_PID is not running")
@@ -444,10 +456,11 @@ cmd_tui_start() {
 
 	local cmd_parts=()
 	if [[ "${HOST_NET:-0}" -ne 1 ]]; then
-		cmd_parts+=(nsenter --preserve-credentials -U -n -t "$NETNS_PID")
+		cmd_parts+=(nsenter --preserve-credentials -U -n -t "$NETNS_PID" env)
+	else
+		cmd_parts+=(env -u DOCKER_CONTEXT "DOCKER_HOST=$DOCKER_ENDPOINT")
 	fi
 	cmd_parts+=(
-		env
 		"FORKLAB_HOME=$FORKLAB_HOME"
 		"FORKLAB_CONFIG_DIR=$FORKLAB_CONFIG_DIR"
 		"PATH=$REPO_ROOT/bin:$PATH"
