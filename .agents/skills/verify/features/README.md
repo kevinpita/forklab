@@ -7,6 +7,7 @@ This directory is the maintained source for verifying user-facing behavior in `f
 - Launch an isolated verification run with `.agents/skills/verify/scripts/verify-forklab launch` (builds `bin/forklab`, starts a private network namespace, sets disposable `FORKLAB_HOME` and `FORKLAB_CONFIG_DIR` under `/tmp/fl-v-<run-id>`, wires local chain binaries, and seeds a 2-validator `xrplevm` `11.1.1` lab named `demo` with chain ID `xrplevm_1449999-1`).
 - Run `.agents/skills/verify/scripts/verify-forklab doctor --run <run-id>` and require `ok: true`, the expected build version, isolated home paths, and `demo` healthy (`height >= 1`, `nodes_up == 2`).
 - Never drive a user lab in `~/.forklab` or reuse an active Docker lab name (`forklab-<lab>-*`) on the host engine.
+- Docker-runtime recipes need a run started with `verify-forklab launch --host-net`, which has no private namespace and no seeded lab; its `doctor` requires `host_net: true` and `docker_ok: true`.
 
 ## Driving conventions
 
@@ -46,3 +47,5 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Upgrades and recovery](./upgrades.md) covers scheduling auto-swap and manual-swap upgrades, cancelling, recovering, inspecting persisted upgrade state, cosmovisor mode, and the TUI `Upgrades` panel.
 - [Runbooks and state inspection](./runbooks-inspection.md) covers validating, authoring, and executing YAML runbooks, exact-height pause/resume, raw ABCI store reads, and the TUI runbook builder.
 - [Profiles and binaries](./profiles-binaries.md) covers listing, creating, editing, importing, validating, and deleting profiles, listing and fetching chain binaries, and the TUI `Profiles` and `Binaries` panels.
+- [Docker runtime](./docker-runtime.md) covers creating, starting, and deleting a `--runtime docker` lab, controlling a node's container, and the container view in the TUI `Nodes` panel.
+- [Command tools](./command-tools.md) covers `exec`, `version`, `completion`, `shell init`, `skill`, and the TUI help overlay, command palette, command line, command preview, exec form, and version key.

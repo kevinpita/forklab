@@ -31,10 +31,12 @@ What `launch` creates from an empty state:
 
 Pass `--no-lab` when verifying clean-slate journeys such as the TUI first-run wizard or fresh `lab create`.
 
+Pass `--host-net` only to drive Docker-runtime labs. It skips step 4, so every command of the run uses the host network and the `docker` command of your shell, and it implies `--no-lab`: the recipe creates its own Docker lab.
+
 **Isolation rules:**
 
 - **Host-runtime labs:** fully isolated side by side. Multiple verification runs can run concurrently without touching `~/.forklab`, `~/.config/forklab`, or host ports.
-- **Docker-runtime labs (`--runtime docker`):** containers publish ports on host `127.0.0.1` (auto-picking the first free 1000-port block from `26656+`) and use shared host Docker container/network names (`forklab-<lab>-node<i>`, `forklab-<lab>`). They **cannot** run inside `unshare -rn` and cannot share a lab name with an existing Docker container or network on the host. `verify-forklab cli` and `tui-start` always enter the run's private namespace, so the harness cannot drive a Docker-runtime lab: report Docker paths as unreachable with that prerequisite. Outside the harness, use a unique lab name and confirm no conflicting `forklab-<lab>-*` container exists before driving a Docker lab.
+- **Docker-runtime labs (`--runtime docker`):** containers publish ports on host `127.0.0.1` (auto-picking the first free 1000-port block from `26656+`) and use shared host Docker container/network names (`forklab-<lab>-node<i>`, `forklab-<lab>`). They **cannot** run inside `unshare -rn`, so drive them only in a run started with `launch --host-net`. Such a run keeps its own `FORKLAB_HOME` and `FORKLAB_CONFIG_DIR` but shares host ports and the host engine: use a unique lab name and confirm no conflicting `forklab-<lab>-*` container or network exists before you create the lab.
 
 ## Doctor
 
@@ -47,7 +49,7 @@ Run the read-only health check before driving any feature and whenever anything 
 `doctor` verifies without modifying state:
 
 - `bin/forklab` exists and `version --json` matches the revision recorded at `launch`.
-- The private network namespace holder PID is alive and `127.0.0.1` is up inside it.
+- The private network namespace holder PID is alive and `127.0.0.1` is up inside it. In a `--host-net` run it checks instead that `docker version` reaches an engine, and reports `host_net: true` and `docker_ok`.
 - `FORKLAB_HOME` and `FORKLAB_CONFIG_DIR` resolve inside `/tmp/fl-v-<run-id>`, never `~/.forklab` or `~/.config/forklab`.
 - When a seeded lab is configured, `status --lab <lab> --json` confirms all validators report `up: true` and `height >= 1`. A recipe that brings the seeded lab down on purpose (for example offline upgrade recovery) makes `doctor` report `ok: false` with `status --lab <lab> failed` until the lab is up again.
 
@@ -107,9 +109,9 @@ Tear down every run — including failed runs — with:
 What `cleanup` does:
 
 1. Stops only this run's `tmux` server (`-L fl-v-<run-id>`).
-2. Inside this run's network namespace, stops every lab in `$FORKLAB_HOME/labs` with `lab down` (falling back to `lab delete --force`).
+2. Inside this run's network namespace, stops every lab in `$FORKLAB_HOME/labs` with `lab down` (falling back to `lab delete --force`). In a `--host-net` run it runs `lab delete --force` on every lab instead, which also removes a Docker lab's containers and network from the host engine.
 3. Terminates only exact PIDs recorded in `$FORKLAB_HOME/labs/**/node.pid` (and any `*.pid` file under the run's labs directory) if any survived. Never kills by process name (`pkill forklab`, `pkill exrpd`, etc.).
-4. Terminates only this run's network namespace holder PID (`$NETNS_PID`).
+4. Terminates only this run's network namespace holder PID (`$NETNS_PID`). A `--host-net` run has none.
 5. Removes only `/tmp/fl-v-<run-id>` (scratch home, config, symlinks).
 6. Leaves `$EVIDENCE_DIR` untouched and prints its path and artifact count so you can confirm proof survived teardown.
 
@@ -123,10 +125,10 @@ All verification primitives live in one executable script:
 
 | Subcommand | Purpose |
 |------------|---------|
-| `launch [--run-id <id>] [--evidence <dir>] [--lab <name>] [--profile xrplevm\|simd] [--version <v>] [--upgrade-version <v>] [--bin-path <p>] [--upgrade-bin-path <p>] [--validators <n>] [--chain-id <id>] [--no-build] [--no-lab]` | Build `bin/forklab`, create isolated netns + disposable `FORKLAB_HOME`/`FORKLAB_CONFIG_DIR`, wire local binaries, and optionally start seeded lab `demo` |
-| `doctor --run <id>` | Read-only check of binary version, namespace loopback, home isolation, and seeded lab health |
-| `cli --run <id> [--capture <relpath>] -- <forklab args...>` | Run `bin/forklab` inside the run's isolated env and netns, optionally recording `.stdout`, `.stderr`, and `.meta.json` in `$EVIDENCE_DIR` |
-| `tui-start --run <id> [--cols 140] [--rows 40] [-- <extra tui args>]` | Start `bin/forklab tui` inside an isolated `tmux` session attached to the run's netns |
+| `launch [--run-id <id>] [--evidence <dir>] [--lab <name>] [--profile xrplevm\|simd] [--version <v>] [--upgrade-version <v>] [--bin-path <p>] [--upgrade-bin-path <p>] [--validators <n>] [--chain-id <id>] [--no-build] [--no-lab] [--host-net]` | Build `bin/forklab`, create isolated netns + disposable `FORKLAB_HOME`/`FORKLAB_CONFIG_DIR`, wire local binaries, and optionally start seeded lab `demo`; `--host-net` skips the netns for Docker-runtime labs |
+| `doctor --run <id>` | Read-only check of binary version, namespace loopback (or the Docker engine in a `--host-net` run), home isolation, and seeded lab health |
+| `cli --run <id> [--capture <relpath>] -- <forklab args...>` | Run `bin/forklab` inside the run's isolated env and netns (host network in a `--host-net` run), optionally recording `.stdout`, `.stderr`, and `.meta.json` in `$EVIDENCE_DIR` |
+| `tui-start --run <id> [--cols 140] [--rows 40] [-- <extra tui args>]` | Start `bin/forklab tui` inside an isolated `tmux` session attached to the run's netns (host network in a `--host-net` run) |
 | `tui-wait --run <id> --text <substr> [--timeout 15]` | Poll `tmux capture-pane` until `<substr>` appears |
 | `tui-keys --run <id> [--delay 0.12] <key...>` | Send tmux key names (`1`, `C-k`, `C-e`, `Tab`, `Enter`, `Escape`, `q`) |
 | `tui-text --run <id> <literal>` | Send literal text to the active TUI input |

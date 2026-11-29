@@ -27,9 +27,20 @@ load_run() {
 	source "$env_file"
 }
 
+# ns_exec runs a command with the run's disposable forklab home: inside the
+# namespace of holder pid, or on the host network in a --host-net run, which
+# has no holder and ignores pid.
 ns_exec() {
 	local pid=$1
 	shift
+	if [[ "${HOST_NET:-0}" -eq 1 ]]; then
+		env \
+			FORKLAB_HOME="$FORKLAB_HOME" \
+			FORKLAB_CONFIG_DIR="$FORKLAB_CONFIG_DIR" \
+			PATH="$REPO_ROOT/bin:$PATH" \
+			"$@"
+		return
+	fi
 	nsenter --preserve-credentials -U -n -t "$pid" \
 		env \
 		FORKLAB_HOME="$FORKLAB_HOME" \
@@ -66,7 +77,7 @@ find_cached_bin() {
 cmd_launch() {
 	local run_id="" evidence_dir="" profile="xrplevm" version="" upgrade_version=""
 	local bin_path="" upgrade_bin_path="" validators="2" chain_id=""
-	local no_build=0 no_lab=0 lab_name="demo"
+	local no_build=0 no_lab=0 host_net=0 lab_name="demo"
 
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
@@ -82,6 +93,7 @@ cmd_launch() {
 		--lab) lab_name=$2; shift 2 ;;
 		--no-build) no_build=1; shift ;;
 		--no-lab) no_lab=1; shift ;;
+		--host-net) host_net=1; no_lab=1; shift ;;
 		*) die "unknown launch flag: $1" ;;
 		esac
 	done
@@ -125,28 +137,33 @@ cmd_launch() {
 
 	mkdir -p "$run_dir/h" "$run_dir/c" "$run_dir/links" "$evidence_dir"
 
-	# Start a detached private user+network namespace holder with loopback up.
-	# Using setsid -f ensures the holder survives across separate shell sessions,
-	# and writing $$ from inside the namespace records the exact holder PID.
-	local netns_pid_file="$run_dir/netns.pid"
-	setsid -f unshare -rn sh -c 'ip link set lo up && printf "%s\n" "$$" > "$1" && exec sleep 86400' _ "$netns_pid_file" </dev/null >/dev/null 2>&1
-
+	# A --host-net run has no namespace: NETNS_PID stays empty, never 0, and
+	# every use of it is behind HOST_NET.
+	HOST_NET=$host_net
 	local netns_pid="" ready=0
-	for _ in $(seq 1 50); do
-		if [[ -s "$netns_pid_file" ]]; then
-			netns_pid=$(tr -d '[:space:]' <"$netns_pid_file" 2>/dev/null || true)
-			if [[ "$netns_pid" =~ ^[0-9]+$ ]] && kill -0 "$netns_pid" 2>/dev/null && \
-				nsenter --preserve-credentials -U -n -t "$netns_pid" ip -o addr show lo 2>/dev/null | grep -q '127\.0\.0\.1'; then
-				ready=1
-				break
+	if [[ "$host_net" -eq 0 ]]; then
+		# Start a detached private user+network namespace holder with loopback up.
+		# Using setsid -f ensures the holder survives across separate shell sessions,
+		# and writing $$ from inside the namespace records the exact holder PID.
+		local netns_pid_file="$run_dir/netns.pid"
+		setsid -f unshare -rn sh -c 'ip link set lo up && printf "%s\n" "$$" > "$1" && exec sleep 86400' _ "$netns_pid_file" </dev/null >/dev/null 2>&1
+
+		for _ in $(seq 1 50); do
+			if [[ -s "$netns_pid_file" ]]; then
+				netns_pid=$(tr -d '[:space:]' <"$netns_pid_file" 2>/dev/null || true)
+				if [[ "$netns_pid" =~ ^[0-9]+$ ]] && kill -0 "$netns_pid" 2>/dev/null && \
+					nsenter --preserve-credentials -U -n -t "$netns_pid" ip -o addr show lo 2>/dev/null | grep -q '127\.0\.0\.1'; then
+					ready=1
+					break
+				fi
 			fi
+			sleep 0.1
+		done
+		if [[ "$ready" -ne 1 ]]; then
+			[[ -n "$netns_pid" ]] && kill "$netns_pid" 2>/dev/null || true
+			rm -rf "$run_dir"
+			die "failed to initialize private network namespace via setsid -f unshare -rn"
 		fi
-		sleep 0.1
-	done
-	if [[ "$ready" -ne 1 ]]; then
-		[[ -n "$netns_pid" ]] && kill "$netns_pid" 2>/dev/null || true
-		rm -rf "$run_dir"
-		die "failed to initialize private network namespace via setsid -f unshare -rn"
 	fi
 
 	local tmux_bin
@@ -234,6 +251,7 @@ EXPECTED_VERSION=$(printf '%q' "$expected_version")
 FORKLAB_HOME=$(printf '%q' "$run_dir/h")
 FORKLAB_CONFIG_DIR=$(printf '%q' "$run_dir/c")
 NETNS_PID=$(printf '%q' "$netns_pid")
+HOST_NET=$(printf '%q' "$host_net")
 TMUX_SOCKET=$(printf '%q' "fl-v-$run_id")
 TMUX_BIN=$(printf '%q' "$tmux_bin")
 LAB_NAME=$(printf '%q' "$seeded_lab")
@@ -254,8 +272,9 @@ EOF
 		--arg base_version "$version" \
 		--arg upgrade_version "$upgrade_version" \
 		--arg tmux_bin "$tmux_bin" \
-		--argjson netns_pid "$netns_pid" \
-		'{ok:true,run_id:$run_id,run_dir:$run_dir,evidence_dir:$evidence_dir,forklab_bin:$forklab_bin,version:$version,netns_pid:$netns_pid,lab:$lab,profile:$profile,base_version:$base_version,upgrade_version:$upgrade_version,tmux_available:($tmux_bin != "")}'
+		--argjson netns_pid "${netns_pid:-null}" \
+		--argjson host_net "$host_net" \
+		'{ok:true,run_id:$run_id,run_dir:$run_dir,evidence_dir:$evidence_dir,forklab_bin:$forklab_bin,version:$version,netns_pid:$netns_pid,host_net:($host_net == 1),lab:$lab,profile:$profile,base_version:$base_version,upgrade_version:$upgrade_version,tmux_available:($tmux_bin != "")}'
 }
 
 cmd_doctor() {
@@ -269,7 +288,7 @@ cmd_doctor() {
 	load_run "$run_id"
 
 	local errors=()
-	local current_version="" loopback_ok=false home_isolated=false lab_ok=true height=0 nodes_up=0 nodes_total=0
+	local current_version="" loopback_ok=false docker_ok=null home_isolated=false lab_ok=true height=0 nodes_up=0 nodes_total=0
 
 	if [[ ! -x "$FORKLAB_BIN" ]]; then
 		errors+=("binary missing or not executable: $FORKLAB_BIN")
@@ -286,7 +305,16 @@ cmd_doctor() {
 		errors+=("FORKLAB_HOME or FORKLAB_CONFIG_DIR is outside $RUN_DIR")
 	fi
 
-	if ! kill -0 "$NETNS_PID" 2>/dev/null; then
+	if [[ "${HOST_NET:-0}" -eq 1 ]]; then
+		# No namespace to check: the run exists for Docker labs, so the engine must answer.
+		loopback_ok=null
+		if docker version >/dev/null 2>&1; then
+			docker_ok=true
+		else
+			docker_ok=false
+			errors+=("the docker command does not reach an engine (docker version failed)")
+		fi
+	elif ! kill -0 "$NETNS_PID" 2>/dev/null; then
 		errors+=("netns holder pid $NETNS_PID is not running")
 	elif nsenter --preserve-credentials -U -n -t "$NETNS_PID" ip -o addr show lo 2>/dev/null | grep -q '127\.0\.0\.1'; then
 		loopback_ok=true
@@ -329,15 +357,17 @@ cmd_doctor() {
 		--arg forklab_home "$FORKLAB_HOME" \
 		--arg evidence_dir "$EVIDENCE_DIR" \
 		--arg lab "$LAB_NAME" \
-		--argjson netns_pid "$NETNS_PID" \
+		--argjson netns_pid "${NETNS_PID:-null}" \
+		--argjson host_net "${HOST_NET:-0}" \
 		--argjson loopback_ok "$loopback_ok" \
+		--argjson docker_ok "$docker_ok" \
 		--argjson home_isolated "$home_isolated" \
 		--argjson lab_ok "$lab_ok" \
 		--argjson height "$height" \
 		--argjson nodes_up "$nodes_up" \
 		--argjson nodes_total "$nodes_total" \
 		--argjson errors "$errs_json" \
-		'{ok:$ok,run_id:$run_id,version:$version,expected_version:$expected_version,netns_pid:$netns_pid,loopback_ok:$loopback_ok,home_isolated:$home_isolated,forklab_home:$forklab_home,evidence_dir:$evidence_dir,lab:$lab,lab_ok:$lab_ok,height:$height,nodes_up:$nodes_up,nodes_total:$nodes_total,errors:$errors}'
+		'{ok:$ok,run_id:$run_id,version:$version,expected_version:$expected_version,netns_pid:$netns_pid,host_net:($host_net == 1),loopback_ok:$loopback_ok,docker_ok:$docker_ok,home_isolated:$home_isolated,forklab_home:$forklab_home,evidence_dir:$evidence_dir,lab:$lab,lab_ok:$lab_ok,height:$height,nodes_up:$nodes_up,nodes_total:$nodes_total,errors:$errors}'
 
 	[[ "$ok" == "true" ]]
 }
@@ -412,8 +442,11 @@ cmd_tui_start() {
 
 	"$TMUX_BIN" -L "$TMUX_SOCKET" kill-server >/dev/null 2>&1 || true
 
-	local cmd_parts=(
-		nsenter --preserve-credentials -U -n -t "$NETNS_PID"
+	local cmd_parts=()
+	if [[ "${HOST_NET:-0}" -ne 1 ]]; then
+		cmd_parts+=(nsenter --preserve-credentials -U -n -t "$NETNS_PID")
+	fi
+	cmd_parts+=(
 		env
 		"FORKLAB_HOME=$FORKLAB_HOME"
 		"FORKLAB_CONFIG_DIR=$FORKLAB_CONFIG_DIR"
@@ -559,7 +592,10 @@ cmd_cleanup() {
 			[[ -d "$lab_path" ]] || continue
 			local lname
 			lname=$(basename "$lab_path")
-			if kill -0 "$NETNS_PID" 2>/dev/null; then
+			if [[ "${HOST_NET:-0}" -eq 1 ]]; then
+				# A Docker lab's network stays on the host engine until lab delete.
+				ns_exec "" "$FORKLAB_BIN" lab delete "$lname" --force >/dev/null 2>&1 || true
+			elif kill -0 "$NETNS_PID" 2>/dev/null; then
 				ns_exec "$NETNS_PID" "$FORKLAB_BIN" lab down "$lname" >/dev/null 2>&1 || \
 					ns_exec "$NETNS_PID" "$FORKLAB_BIN" lab delete "$lname" --force >/dev/null 2>&1 || true
 			else
@@ -584,8 +620,8 @@ cmd_cleanup() {
 		done < <(find "$FORKLAB_HOME/labs" -type f -name '*.pid' 2>/dev/null)
 	fi
 
-	# 4. Terminate only this run's netns holder process.
-	if [[ -n "${NETNS_PID:-}" ]] && kill -0 "$NETNS_PID" 2>/dev/null; then
+	# 4. Terminate only this run's netns holder process; a --host-net run has none.
+	if [[ "${HOST_NET:-0}" -ne 1 && "${NETNS_PID:-}" =~ ^[1-9][0-9]*$ ]] && kill -0 "$NETNS_PID" 2>/dev/null; then
 		kill -TERM "$NETNS_PID" 2>/dev/null || true
 		sleep 0.1
 		kill -KILL "$NETNS_PID" 2>/dev/null || true
