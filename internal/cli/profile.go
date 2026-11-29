@@ -385,7 +385,7 @@ var scalarFlags = []struct {
 	set                func(*profile.Document, string)
 }{
 	{"binary-name", "binary_name", "chain binary name, such as simd", func(d *profile.Document, v string) { d.BinaryName = v }},
-	{"chain-id", "chain_id", "chain ID for fresh labs", func(d *profile.Document, v string) { d.ChainID = v }},
+	{"chain-id", "chain_id", "default chain ID for labs using this profile", func(d *profile.Document, v string) { d.ChainID = v }},
 	{"bech32-prefix", "bech32_prefix", "account address prefix, such as cosmos", func(d *profile.Document, v string) { d.Bech32Prefix = v }},
 	{"key-algo", "key_algo", "keyring algorithm, such as secp256k1", func(d *profile.Document, v string) { d.KeyAlgo = v }},
 	{"bond-denom", "bond_denom", "staking denom", func(d *profile.Document, v string) { d.BondDenom = v }},

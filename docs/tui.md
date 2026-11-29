@@ -23,8 +23,12 @@ Choose validators, fresh or forked genesis, an optional chain ID, and a name.
 For a fork, pick a configured profile snapshot or enter a URL or local archive.
 The chain ID field shows the selected profile's default when left empty.
 The wizard shows a review before creating the lab, then offers to bring it up.
-Close it and press `n` to open it again while no lab exists, or `u` to start a
-lab that is down.
+When at least one lab already exists, `n` on the Labs panel opens the full New
+lab form, which also selects upgrade mode (`forklab`, `cosmovisor`, or
+`download` with optional cosmovisor binary) and runtime (`host` or `docker` with
+optional image).
+Close the wizard and press `n` to open it again while no lab exists, or `u` to
+start a lab that is down.
 
 ![The first-run wizard on its profile step](../.github/assets/wizard.png)
 
@@ -71,7 +75,7 @@ Press `?` for the keys of the focused panel.
 
 | Panel | Keys |
 |-------|------|
-| Any | `1`-`8` jump to a panel, `Tab`/`Shift+Tab` next or previous panel, `Ctrl+K` palette, `:` run a command, `c` command preview, `x` exec, `Ctrl+R` refresh, `T` next theme, `V` version, `?` help, `q` quit |
+| Any | `1`-`8` jump to a panel, `Tab`/`Shift+Tab` next or previous panel, `Ctrl+K` palette, `:` run a command, `c` command preview, `x` exec, `U` recover upgrade (when an upgrade needs attention), `Ctrl+R` refresh, `T` next theme, `V` version, `?` help, `q` quit |
 | Runbooks and inspection | `Ctrl+E` create or edit, `Ctrl+T` run, `Ctrl+V` validate, `Ctrl+O` show, `Ctrl+P` pause, `Ctrl+S` resume, `Ctrl+B` read raw store bytes |
 | Panel list | `j`/`k` move, `g`/`G` first or last, `Enter` focus the main pane |
 | Main pane | `j`/`k` scroll, `PgUp`/`PgDn` page, `g`/`G` top or bottom, `Esc` back to the list |
@@ -85,14 +89,15 @@ Press `?` for the keys of the focused panel.
 
 ## Forms
 
-Forms cover a new lab, a new, imported, or edited profile, an upgrade schedule,
-a send, a proposal, a vote, a restart on a version, a checkpoint save, restore,
-or delete, and a binary fetch or build. Every form shows the exact command it
+Forms cover a new lab, a new, imported, or edited profile, an upgrade schedule
+or recovery, a send, a proposal, a vote, a restart on a version, `exec`, a
+checkpoint save, restore, or delete, and a binary fetch or build. Every form shows the exact command it
 will run and updates it as you type. `Tab`
 and `Shift+Tab` move between fields. Arrow keys change a choice; left and right
-move the cursor in text fields. In the first-run wizard, `Enter` and `Tab`
+move the cursor in text fields. In stepped forms (the first-run wizard, upgrade
+recovery `U`, and submitting a saved proposal `S`), `Enter` and `Tab`
 validate the answer and move forward. `Shift+Tab` goes back, and `Enter` on
-review creates the lab. `Tab` on review keeps the review open. Other forms run
+review submits the command. `Tab` on review keeps the review open. Other forms run
 on `Enter`. `Esc` cancels an idle form or keeps a running command in the
 background.
 
@@ -130,8 +135,10 @@ The builder lists the recipe's steps and opens a form for each action.
 | `d` | Remove the selected step |
 | `J` / `K` | Move the selected step down or up |
 | `v` | Add or update a variable |
+| `o` | Create or load another runbook |
 | `s` | Validate and save the YAML |
 | `r` | Choose a lab and run the saved recipe |
+| `?` | Help for the runbook builder |
 | `Esc` | Close the builder |
 
 Choose a transaction, query, assertion, height wait, pause, manual hold,
@@ -167,7 +174,8 @@ one.
 
 ## Themes
 
-`--theme` (or `FORKLAB_THEME`) picks `ansi`, `tokyonight`, `catppuccin`, or
+`forklab tui --theme <name>` (or `FORKLAB_THEME` for either `forklab` or
+`forklab tui`) picks `ansi`, `tokyonight`, `catppuccin`, or
 `gruvbox`, and `T` cycles them. The default is `ansi`. The screenshots use
 `tokyonight`.
 

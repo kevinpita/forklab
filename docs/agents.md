@@ -28,8 +28,9 @@ differ between sessions. Several labs can run at the same time, each on its
 own ports: a command without `--lab` then fails with a usage error, exit
 code 2, that names the running labs. `running` in `lab list --json` says
 which labs run, and `port_offset` and `nodes[].ports` give the ports of
-each. Read the ports from there instead of assuming the defaults: only the
-first lab created has RPC on 26657. forklab connects nothing between labs.
+each. Read the ports from there instead of assuming the defaults: forklab picks
+the first 1000-port block unused by existing labs and free on the host, so a lab
+does not necessarily have RPC on 26657. forklab connects nothing between labs.
 If the request does not identify a target, inspect the lab list and establish
 which lab the user means before changing state. Read-only discovery can
 continue while that is unresolved.
@@ -79,7 +80,12 @@ not registry data, and a version with `match: false` needs
 For a new lab, inspect the profile and binary source before `lab create`.
 A fresh lab builds genesis. `lab create --fork` imports snapshot state and
 replaces the validator set. Follow [profiles](profiles.md) and
-[fork mode](fork-mode.md) for chain IDs, snapshots, and genesis corrections.
+[fork mode](fork-mode.md) for chain IDs, snapshots, genesis corrections, and
+memory limits. On Linux, forklab sets `GOMEMLIMIT` for itself, export,
+validation, and nodes unless `GOMEMLIMIT` is already in the environment, warns
+on stderr when a fork snapshot may not fit in memory, and reports `exit_hint`
+in `node list --json` when a node is killed outside forklab (such as an OOM
+kill).
 A lab created with `--runtime docker` runs each node in a container named
 `forklab-<lab>-node<i>` instead of a host process. Its nodes have a
 `container` and no `pid` in `node list --json`, and `runtime` in
@@ -147,9 +153,11 @@ running one unless `--force` brings it down, and both leave it down. On
 `save`, `--force` also replaces a checkpoint of the same name. A restore
 discards every block and transaction made after the save, and brings back
 the pending upgrade plan, node binaries, and pause of that moment. Check
-`lab checkpoint list <lab> --json` for the `height`, node versions, and
-pending `upgrade` of each checkpoint before you restore one, then run
-`lab up` and verify with `status` and `upgrade status`. Read
+`lab checkpoint list <lab> --json` for the `height`, node versions, pending
+`upgrade`, and `pause_height` of each checkpoint before you restore one. After
+restore, start the lab with `lab up` (or `lab resume` when `pause_height` is
+set, because `lab up` refuses a paused lab) and verify with `status` and
+`upgrade status`. Read
 [checkpoints](upgrades.md#checkpoints).
 
 ## Verify the requested outcome

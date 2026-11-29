@@ -39,5 +39,5 @@ Preconditions:
 - Fresh `xrplevm` labs should pass `--chain-id xrplevm_1449999-1`; keeping mainnet `xrplevm_1440000-1` causes v11.2.0 upgrade handlers to fail on missing mainnet escrow state.
 - `lab delete` refuses while a lab is running unless `--force` is passed.
 - Action logs live outside `labs/<lab>/` under `$FORKLAB_HOME/logs/<lab>/`, so `lab delete` keeps them, while `verify-forklab cleanup` deletes `$FORKLAB_HOME`. Copy log proofs into `$EVIDENCE_DIR` before cleanup.
-- Opening the TUI writes one `tui` record to the action log, while commands executed inside the TUI run with `FORKLAB_ACTION_LOG=off` and write none.
-- Fork mode (`--fork <source>`) requires a snapshot archive or local stopped node home and significant disk space; report it as skipped with the missing snapshot precondition if no local snapshot is available in an offline run.
+- Opening the TUI writes one record under `$FORKLAB_HOME/logs/_global/` (`"cmd": "tui"` for `forklab tui`, or `"cmd": ""` for bare `forklab`), while commands executed inside the TUI run with `FORKLAB_ACTION_LOG=off` and write none.
+- Fork mode (`--fork <source>`) requires a profile snapshot name, URL, or regular snapshot archive file (`.tar`, `.tar.gz`, `.tar.lz4`, `.tar.zst`) — directories are rejected — and significant disk space; report it as skipped with the missing snapshot precondition if no local snapshot archive is available in an offline run.

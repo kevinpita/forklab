@@ -13,8 +13,9 @@ docker exec -it forklab-xrp-node0 bash
 
 Every other forklab command works the same: `status`, `node`, `account`,
 `gov`, `upgrade`, runbooks, and the TUI. The runtime is fixed when the lab is
-created, and `lab show`, `lab list`, and `node list` name it. Labs on the
-default `host` runtime never call docker.
+created: `lab show` and `lab list` name `docker`, and `node list` shows each
+running node's container name (`container` in JSON) instead of a host PID. Labs
+on the default `host` runtime never call docker.
 
 forklab runs the `docker` command that is on your `PATH`. These were run:
 
@@ -77,13 +78,15 @@ forklab homes (`FORKLAB_HOME`) would share them. forklab therefore labels
 each container and network with `forklab.lab=<lab directory>`, and removes
 or reuses only what carries its own lab's label. When a container or network
 of that name belongs to another lab, or was not created by forklab,
-`lab create`, `lab up`, and `lab delete` stop with `... is not this lab's`
+`lab create`, `lab up`, `lab down`, `lab delete`, `node start`, and
+`node restart` stop with `... is not this lab's`
 and leave it alone. What the command did before it got there stays done:
 other nodes may already run, or other containers may already be removed.
 Remove the foreign one yourself, or use another lab name.
 
 Inside its container every node listens on the default ports (26656, 26657,
-1317, 9090, and the profile's extra ports), in every lab. forklab publishes
+6060, 1317, 9090, optional 9091 for gRPC-web, and the profile's extra ports),
+in every lab. forklab publishes
 each node's ports on `127.0.0.1` of the host at the same numbers a host lab
 uses: the defaults plus the lab's port offset for node 0, plus 100 per node.
 `lab show` lists them. The ports must be free when the lab is created and
@@ -214,6 +217,6 @@ engine that takes longer is treated like one that does not answer.
 | `build the node image ...` | The image build failed and the engine's output follows, or the build succeeded and `the engine does not have` the image: the builder keeps its result to itself, so pass an image with `--image` |
 | `... does not run in the image ...` | The binary needs libraries the image lacks; see [Limits](#limits) |
 | `port ... is in use`, or `address already in use` from `lab up` | Another process holds a port the lab publishes |
-| `cannot tell whether the node runs` | The engine did not answer, so forklab assumes the containers may be running: `lab list` shows the lab as running, and `lab down`, `lab reset`, and `lab delete` refuse until the engine answers |
+| `cannot tell whether the node runs` | The engine did not answer, so forklab assumes the containers may be running: `lab list` shows the lab as running, and `lab down`, `lab reset`, `lab delete`, `lab checkpoint save`, and `lab checkpoint restore` refuse until the engine answers |
 | `the engine did not answer within ...` | The engine accepted the call and did not finish it in time; forklab treats the container's state as unknown |
 | `the container ... is not this lab's`, or `the network ...` | Something else has the name; see [Names, network, and ports](#names-network-and-ports) |

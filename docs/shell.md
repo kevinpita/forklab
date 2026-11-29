@@ -85,15 +85,18 @@ forklab completion powershell > forklab.ps1
 In PowerShell, dot-source the saved script with `. ./forklab.ps1`.
 
 Commands and flags come from the CLI command tree. Dynamic choices include
-local lab and profile names, profile versions, and node indexes. `all` is
+local lab and profile names, lab checkpoint names, profile versions, and node
+indexes. `all` is
 offered only for node commands that accept it. Version suggestions for
-upgrade and node restart use the selected lab's saved profile.
+`upgrade schedule`, `upgrade recover --version`, and `node restart --binary`
+use the selected lab's saved profile.
 
 Completion reads local metadata only. It does not contact nodes or the
 supervisor, load keys, create files, or build or download binaries. If you
 omit `--lab`, dependent suggestions use the only lab on disk. With multiple
 labs, running or not, pass `--lab` to get node and version suggestions. Invalid or missing
-metadata produces no dependent suggestions. Lab directory references and
+metadata produces no dependent suggestions. Lab directory references,
+`node restart --binary` (when no lab version matches), and
 profile validation file paths retain filesystem completion.
 
 `completion` and `shell init` write raw shell code to stdout. They reject

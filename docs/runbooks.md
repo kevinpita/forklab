@@ -2,7 +2,9 @@
 
 A runbook is a versioned YAML recipe for transactions, queries, assertions,
 upgrades, governance, and chain and node control. Steps run in file order
-against the lab selected by `--lab`. The engine stops at the first failed
+against the lab selected by `--lab` (or the [default lab](cli.md#choosing-the-lab)
+when omitted). Only one runbook can run against a given lab at a time (guarded
+by `runbook.lock`). The engine stops at the first failed
 step.
 
 The [bank transfer example](../examples/runbooks/bank-transfer.yaml) uses
@@ -238,7 +240,7 @@ registered.
 | `version` | With `restart`: the profile version of a `binary` path |
 
 The `node` output is the list of nodes with their `state`, `binary`, and
-`pid`, as `node list --json` prints it. `stop` and
+`pid` (or `container` on the docker runtime), as `node list --json` prints it. `stop` and
 `restart` wait up to 30 seconds for a node to exit. `start` and `restart`
 return once the process runs, not once it produces blocks, and a lab with a
 pause refuses them. While another node is up, later steps use that node.

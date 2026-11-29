@@ -33,5 +33,5 @@ Preconditions:
 
 - In a 2-validator lab with equal voting power, stopping 1 validator drops power below the 2/3 threshold, so new blocks pause until the node starts again. Do not expect height to advance while node `1` is stopped.
 - `node logs --json` emits one JSON object per line (NDJSON) rather than a single `{"ok":true,"data":...}` envelope.
-- `node start` is rejected while a lab is paused (`lab pause`); resume first.
+- `node start`, `node restart`, and `lab up` are rejected while a lab is paused (`lab pause`); resume first.
 - In a `--cosmovisor` lab, `node list` reports cosmovisor's PID with `cosmovisor: true`; in a `--runtime docker` lab, `container` is populated and `pid` is absent.

@@ -5,8 +5,8 @@ This directory is the maintained source for verifying user-facing behavior in `f
 ## Baseline preconditions
 
 - Launch an isolated verification run with `.agents/skills/verify/scripts/verify-forklab launch` (builds `bin/forklab`, starts a private network namespace, sets disposable `FORKLAB_HOME` and `FORKLAB_CONFIG_DIR` under `/tmp/fl-v-<run-id>`, wires local chain binaries, and seeds a 2-validator `xrplevm` `11.1.1` lab named `demo` with chain ID `xrplevm_1449999-1`).
-- Run `.agents/skills/verify/scripts/verify-forklab doctor --run <run-id>` and require `ok: true`, the expected build version, isolated home paths, and `demo` producing blocks (`height >= 2`, `nodes_up == 2`).
-- Never drive a user lab in `~/.forklab` or a host-port Docker lab while another lab owns ports `26656+`.
+- Run `.agents/skills/verify/scripts/verify-forklab doctor --run <run-id>` and require `ok: true`, the expected build version, isolated home paths, and `demo` healthy (`height >= 1`, `nodes_up == 2`).
+- Never drive a user lab in `~/.forklab` or reuse an active Docker lab name (`forklab-<lab>-*`) on the host engine.
 
 ## Driving conventions
 

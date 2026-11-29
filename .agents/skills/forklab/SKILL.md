@@ -33,7 +33,10 @@ description: "Use for any localnet or local chain work on Cosmos SDK chains: sta
    container and has no pid.
    Finish with the target, operation, and relevant current state established.
 5. Execute the requested work using `--json` where supported. Parse the
-   output as specified below, and inspect the process exit status. For
+   output as specified below, and inspect the process exit status. On a fork
+   warning or an unexpected kill, check stderr and `exit_hint` in `node list
+   --json` for memory pressure (`GOMEMLIMIT` and fork memory guidance live in
+   the fork mode doc). For
    runbooks, validate first and retain the execution report. For an
    unattended upgrade rehearsal, write one runbook with `upgrade`, `gov`,
    and `node` steps and assertions around them instead of chaining commands.

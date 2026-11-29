@@ -15,7 +15,8 @@ forklab lab create xrp-fork --profile xrplevm --version 11.2.0 --validators 2 --
 `--fork` takes one of these:
 
 - A snapshot name from the profile's `snapshots` map, such as `polkachu`.
-- A URL to a `.tar.lz4`, `.tar.gz`, or `.tar.zst` archive.
+- A Polkachu snapshot page URL, or a direct URL to a `.tar`, `.tar.lz4`,
+  `.tar.gz`, or `.tar.zst` archive.
 - A local archive file in one of those formats.
 
 `--version` must be a binary version that can run the snapshot's state.

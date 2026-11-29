@@ -40,7 +40,7 @@ another chain, `forklab profile import <chain>` writes a profile from its
   validator its own Docker container and log in with `docker exec`.
 - **Consensus you can see.** Height, round, step, proposer, and each
   validator's prevote and precommit, live or as JSON.
-- **Agent-first CLI.** Every command takes `--json`, never prompts, and exits
+- **Agent-first CLI.** Data commands take `--json`, never prompt, and exit
   with a typed code.
 - **A TUI on top of the CLI.** Every screen, form, and action is a
   `forklab ... --json` command, and the TUI shows it before it runs.
@@ -109,13 +109,13 @@ forklab upgrade status
 ```
 
 > [!TIP]
-> Every command accepts `--json` and prints one `{"ok":...}` envelope on
-> stdout, so scripts and agents drive forklab the same way you do. See the
-> [CLI reference](docs/cli.md).
+> Data commands accept `--json` and print one `{"ok":...}` envelope on
+> stdout (with NDJSON streams for `-w` and `node logs`), so scripts and agents
+> drive forklab the same way you do. See the [CLI reference](docs/cli.md).
 
 ## Screenshots
 
-**First run.** A seven-step wizard creates your first lab.
+**First run.** A guided wizard creates your first lab.
 
 ![The first-run wizard on its profile step](.github/assets/wizard.png)
 
@@ -138,10 +138,13 @@ supervisor restarted them on 11.2.0.
 
 | Page | Covers |
 |------|--------|
+| [Agent guide](docs/agents.md) | Agent CLI workflow, output handling, recovery, and the bundled skill |
+| [Shell integration](docs/shell.md) | Tab completions and the `fl`, `flab`, and `flogs` helpers |
 | [TUI](docs/tui.md) | Panels, keys, forms, the wizard, themes, the palette, and the command preview |
 | [CLI reference](docs/cli.md) | Every command, the `--json` envelope, streams, exit codes, and files |
-| [Profiles](docs/profiles.md) | Profile fields, genesis patches, and binary sources |
-| [Fork mode](docs/fork-mode.md) | Labs forked from mainnet snapshots |
-| [Upgrades](docs/upgrades.md) | Scheduling, automatic and manual swaps, and cancelling |
+| [Profiles](docs/profiles.md) | Profile fields, chain-registry import, genesis patches, and binary sources |
+| [Fork mode](docs/fork-mode.md) | Labs forked from mainnet snapshots and memory limits |
+| [Upgrades](docs/upgrades.md) | Scheduling, automatic and manual swaps, cancelling, recovery, and checkpoints |
 | [Docker runtime](docs/docker.md) | One container per validator, `docker exec`, the image, ports, and limits |
+| [Runbooks](docs/runbooks.md) | Reusable recipes, assertions, upgrade/gov/node steps, pause, raw stores, and CI |
 | [Development](docs/development.md) | Toolchain, recipes, end-to-end tests, and screenshots |

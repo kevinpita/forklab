@@ -29,7 +29,7 @@ func newUpgradeCmd(a *app) *cobra.Command {
 	var ref string
 	cmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Schedule, cancel, and follow software upgrades",
+		Short: "Schedule, cancel, recover, and follow software upgrades",
 	}
 	labRefFlag(cmd, &ref)
 	cmd.AddCommand(newUpgradeScheduleCmd(a, &ref), newUpgradeCancelCmd(a, &ref), newUpgradeStatusCmd(a, &ref), newUpgradeRecoverCmd(a, &ref))

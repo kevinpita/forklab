@@ -34,7 +34,7 @@ Pass `--no-lab` when verifying clean-slate journeys such as the TUI first-run wi
 **Isolation rules:**
 
 - **Host-runtime labs:** fully isolated side by side. Multiple verification runs can run concurrently without touching `~/.forklab`, `~/.config/forklab`, or host ports.
-- **Docker-runtime labs (`--runtime docker`):** containers publish ports `26656+` on host `127.0.0.1` and use shared container/network names (`forklab-<lab>-node<i>`). They **cannot** run inside `unshare -rn` or side by side with another lab using those ports. Before driving a Docker lab, confirm host ports `26656`, `26657`, `1317`, `9090` are free (`ss -ltn`); refuse to double-drive if another lab is active.
+- **Docker-runtime labs (`--runtime docker`):** containers publish ports on host `127.0.0.1` (auto-picking the first free 1000-port block from `26656+`) and use shared host Docker container/network names (`forklab-<lab>-node<i>`, `forklab-<lab>`). They **cannot** run inside `unshare -rn` and cannot share a lab name with an existing Docker container or network on the host. Use a unique lab name and confirm no conflicting `forklab-<lab>-*` container exists before driving a Docker lab.
 
 ## Doctor
 
@@ -49,7 +49,7 @@ Run the read-only health check before driving any feature and whenever anything 
 - `bin/forklab` exists and `version --json` matches the revision recorded at `launch`.
 - The private network namespace holder PID is alive and `127.0.0.1` is up inside it.
 - `FORKLAB_HOME` and `FORKLAB_CONFIG_DIR` resolve inside `/tmp/fl-v-<run-id>`, never `~/.forklab` or `~/.config/forklab`.
-- When a seeded lab is configured, `lab list --json`, `node list --lab <lab> --json`, and `status --lab <lab> --json` confirm the lab exists, nodes are running, and blocks are advancing.
+- When a seeded lab is configured, `status --lab <lab> --json` confirms all validators report `up: true` and `height >= 1`.
 
 If `doctor` exits non-zero, stop driving, inspect its JSON report, and fix or relaunch instead of guessing.
 
@@ -121,12 +121,12 @@ All verification primitives live in one executable script:
 
 | Subcommand | Purpose |
 |------------|---------|
-| `launch [--run-id <id>] [--evidence <dir>] [--profile xrplevm\|simd] [--version <v>] [--upgrade-version <v>] [--bin-path <p>] [--upgrade-bin-path <p>] [--validators <n>] [--chain-id <id>] [--no-build] [--no-lab]` | Build `bin/forklab`, create isolated netns + disposable `FORKLAB_HOME`/`FORKLAB_CONFIG_DIR`, wire local binaries, and optionally start seeded lab `demo` |
+| `launch [--run-id <id>] [--evidence <dir>] [--lab <name>] [--profile xrplevm\|simd] [--version <v>] [--upgrade-version <v>] [--bin-path <p>] [--upgrade-bin-path <p>] [--validators <n>] [--chain-id <id>] [--no-build] [--no-lab]` | Build `bin/forklab`, create isolated netns + disposable `FORKLAB_HOME`/`FORKLAB_CONFIG_DIR`, wire local binaries, and optionally start seeded lab `demo` |
 | `doctor --run <id>` | Read-only check of binary version, namespace loopback, home isolation, and seeded lab health |
 | `cli --run <id> [--capture <relpath>] -- <forklab args...>` | Run `bin/forklab` inside the run's isolated env and netns, optionally recording `.stdout`, `.stderr`, and `.meta.json` in `$EVIDENCE_DIR` |
 | `tui-start --run <id> [--cols 140] [--rows 40] [-- <extra tui args>]` | Start `bin/forklab tui` inside an isolated `tmux` session attached to the run's netns |
 | `tui-wait --run <id> --text <substr> [--timeout 15]` | Poll `tmux capture-pane` until `<substr>` appears |
-| `tui-keys --run <id> <key...>` | Send tmux key names (`1`, `C-k`, `C-e`, `Tab`, `Enter`, `Esc`, `q`) |
+| `tui-keys --run <id> [--delay 0.12] <key...>` | Send tmux key names (`1`, `C-k`, `C-e`, `Tab`, `Enter`, `Esc`, `q`) |
 | `tui-text --run <id> <literal>` | Send literal text to the active TUI input |
 | `tui-capture --run <id> --out <relpath>` | Save current pane screen to `$EVIDENCE_DIR/<relpath>` |
 | `tui-stop --run <id>` | Gracefully quit and destroy only this run's `tmux` server |

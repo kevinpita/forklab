@@ -108,10 +108,13 @@ For tab completion and the `fl`, `flab`, and `flogs` helpers, see
 | `consensus` | Height, round, step, proposer, and each validator's votes (`-w` to watch) |
 | `account list` | Lab keys, addresses, and balances |
 | `account send <from> <to> <amount>` | Send tokens and wait for the block |
-| `gov submit [file.json]` | Submit a proposal from a file or `--template text\|upgrade\|params`, `--auto-vote` to vote yes |
-| `gov vote <id> <option>` | Vote yes, no, abstain, or veto from lab keys |
+| `gov submit [file.json]` | Submit a proposal from a file or `--template text\|upgrade\|params` (`--output` saves the template without submitting), `--auto-vote` to vote yes |
+| `gov vote <id> <option>` | Vote `yes`, `no`, `abstain`, or `veto` (`no_with_veto`) from lab keys |
 | `gov list` | List proposals |
 | `gov show <id>` | Show a proposal and its tally |
+| `gov draft <id>` | Clone a live proposal into an editable submission document on stdout |
+| `gov export <id> <file.json>` | Save a proposal record and tally to a JSON file (`--force` to overwrite) |
+| `gov write <file.json> --document '<json>'` | Validate and save a proposal submission document offline (`--force` to overwrite) |
 | `upgrade schedule <version>` | Schedule an upgrade at `--height` or `--in` blocks and swap binaries at the halt, or let cosmovisor swap them in a cosmovisor lab |
 | `upgrade cancel` | Cancel the scheduled upgrade through governance |
 | `upgrade recover` | Switch to previous binaries and skip the failed height with `--previous`, or retry with `--version` |
@@ -140,11 +143,14 @@ forklab is built for scripts and agents as well as people:
 
 - Data commands accept `--json` and then print one envelope on stdout,
   `{"ok":true,"data":{...}}` or
-  `{"ok":false,"error":{"code":"usage","message":"..."}}`.
+  `{"ok":false,"error":{"code":"usage","message":"..."}}`. Execution failures
+  of `exec --json` and `runbook run --json` instead return
+  `{"ok":false,"data":{...}}` with the command or runbook report.
 - Streaming commands (`status -w`, `consensus -w`, `node logs`) print one
   JSON object per line with `--json`.
 - Commands never prompt. Missing input is an error that names the flag.
-- Exit codes are `0` ok, `1` error, `2` usage, and `3` lab not running.
+- Ordinary exit codes are `0` ok, `1` error, `2` usage, and `3` lab not
+  running. `exec` returns the chain binary's exit status verbatim.
 - Progress and warnings go to stderr.
 
 > [!IMPORTANT]
@@ -159,10 +165,11 @@ Every `forklab` command, with or without `--json`, appends one JSON line to
 `~/.forklab/logs/<lab>/<YYYY-MM-DD>/<HH>.jsonl`. The day and hour are the
 local time when the command started. `<lab>` is the lab the command resolved
 from its positional name, `--lab`, or the [default lab](#choosing-the-lab).
-Commands with no lab write to `~/.forklab/logs/_global/`. These are
-`profile`, `binary`, `version`, `lab list`, and a command that fails before
-it resolves its lab: an unknown command or flag, a missing required flag, or
-a lab that was not found. An error after that point, such as a bad node
+Commands with no lab write to `~/.forklab/logs/_global/`. These include
+`profile`, `binary`, `version`, `skill`, `tui` (or bare `forklab`), `lab list`,
+`gov write`, offline `runbook` commands (`validate`, `show`, `write`), and any
+command that fails before it resolves its lab: an unknown command or flag, a
+missing required flag, or a lab that was not found. An error after that point, such as a bad node
 index, logs under the lab. A `lab create <name>` that passes the flag checks
 logs under `<name>`, also when the creation fails.
 

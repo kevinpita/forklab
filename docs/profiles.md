@@ -64,14 +64,14 @@ The import reads `chain.json` and, when the chain has one, `versions.json`:
 | `key_algo` | The first of `key_algos`, with `ethsecp256k1` written as `eth_secp256k1`. `secp256k1` when the list is absent. |
 | `bond_denom` | `staking.staking_tokens[0].denom` |
 | `fee_denom`, `gas_prices` | The first of `fees.fee_tokens`: its `denom`, and its `average_gas_price`, else `low_gas_price`, else `fixed_min_gas_price` |
-| `binaries` | One version per `versions.json` entry and for the `codebase` block. The version is `recommended_version` without a path and without the leading `v`. |
+| `binaries` | One version per `versions.json` entry and for the `codebase` block. The version is `recommended_version` (or `tag` when empty) without a path and without the leading `v`. |
 | `upgrade_name` | `v{version}` or `{version}`, the one that gives more of the `name` values in `versions.json` |
 | `snapshots` | Each of `snapshots` that is a page forklab can discover an archive on, under its provider name, such as `polkachu` |
 | `block_time`, `gov` | Not in the registry. The import sets `1s`, a 30s voting period, and a 20s expedited voting period. |
 
 A version becomes a `url` binary when the registry has a release binary for
 this machine's system and architecture. `{version}` replaces the version in
-the URL. `{os}`, `{Os}`, and `{arch}` replace the system and the architecture
+the URL when the version contains a dot. `{os}`, `{Os}`, and `{arch}` replace the system and the architecture
 only when the registry lists at least two of them and the template gives
 every URL that the registry lists. Otherwise the URL is literal and the
 profile works on this platform only. When the current version has no release
@@ -93,7 +93,10 @@ The result, as text and in `--json`, lists:
   false, pass the registry name to `upgrade schedule --name`.
 - `skipped_versions`: the registry versions that were not imported.
 - `todo`: what the registry cannot tell. `fresh_patches`, `fork_patches`,
-  `export_args`, and `extra_ports` are never in the registry.
+  `export_args`, and `extra_ports` are never in the registry; `snapshots`
+  appears when none of the registry's snapshots is a discoverable page, and
+  `binaries[<version>]` appears when a `git` build command and output were
+  guessed.
 
 > [!IMPORTANT]
 > An imported profile is valid, but the registry does not say what a fresh
@@ -131,7 +134,8 @@ Templates can use `{version}`, `{os}` (`linux`), `{Os}` (`Linux`), `{arch}`,
 and `{chain_id}`.
 
 Node ports start at the CometBFT and SDK defaults (26656, 26657, 1317, 9090,
-and the `extra_ports` values, plus pprof on 6060) and add 100 per node. A
+9091 for gRPC-web when present, and the `extra_ports` values, plus pprof on
+6060) and add 100 per node. A
 lab created next to other labs adds one offset to all of them, `extra_ports`
 included, so that labs can run at the same time. See
 [ports of a lab](cli.md#ports-of-a-lab).
@@ -212,7 +216,8 @@ binaries:
 > `git` and `src` sources need `git` and Go on the machine.
 
 forklab runs `<bin> version` on every resolved binary and fails if the output
-differs from the requested version. `binary fetch --no-verify` accepts such
+differs from the requested version. `binary fetch --no-verify` and
+`binary build --no-verify` accept such
 a binary. A binary that prints no version is accepted and listed as
 `unknown`. forklab records the reported version of a `src` build instead of
-checking it. Binaries are cached under `~/.forklab/bin/<chain>/<version>/`.
+checking it. Binaries are cached under `~/.forklab/bin/<profile>/<version>-<sha256>/`.

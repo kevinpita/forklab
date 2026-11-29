@@ -19,8 +19,9 @@ forklab upgrade status
 proposal, votes it through, and waits. The plan name comes from the profile's
 `upgrade_name` unless you pass `--name`. forklab refuses the names `.` and
 `..` in every lab. `--height` sets an absolute plan
-height instead of `--in`, and `--no-wait` returns as soon as the plan is
-registered.
+height instead of `--in`, and `--no-wait` (or `--no-auto-swap`) returns as soon
+as the proposal passes and the plan is registered, before the halt. Pass
+`--progress=json` to stream versioned JSON progress events on stderr.
 
 The plan height must be after the end of the voting period, so `--in` must
 cover the voting period in blocks plus a small margin. forklab refuses a
@@ -51,7 +52,9 @@ The supervisor swaps them to the new binary and blocks continue:
 ## Manual swap
 
 Use `--no-auto-swap` to leave the halted nodes alone and restart them yourself,
-for example to test mixed versions or a restart order:
+for example to test mixed versions or a restart order. The command returns once
+the proposal passes and the plan is registered; wait for the nodes to halt at
+the plan height, then restart them:
 
 ```sh
 forklab upgrade schedule 11.2.0 --in 45 --no-auto-swap
@@ -144,7 +147,8 @@ differences:
   nor does the container of a docker lab.
   `upgrade status` shows the node as `swapped` once the link has moved.
 - **Download.** Create the lab with `--cosmovisor-download` and forklab
-  places nothing. The proposal's plan `info` carries a link,
+  places nothing. The proposal's plan `info` carries a link for the lab's
+  `<os>/<arch>` (`linux/<arch>` on the docker runtime), such as
   `{"binaries":{"linux/amd64":"<url>?checksum=sha256:<hex>"}}`, and
   cosmovisor downloads the binary itself. The link is the version's `url`
   source from the profile, and the checksum is the sha256 of the file
@@ -204,7 +208,9 @@ before changing nodes and succeeds only after every node runs its intended
 binary and produces fresh blocks past the upgrade height.
 
 `upgrade status` keeps the pending plan, previous binaries, and node errors
-available when the chain is down. The TUI shows the recovery action above
+available when the chain is down. `upgrade recover` also accepts
+`--progress=json` for structured progress events on stderr. The TUI shows the
+recovery action above
 node logs and in the Upgrades panel. Recovery progress continues in the
 background if you close the form with `Esc`.
 

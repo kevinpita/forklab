@@ -35,7 +35,7 @@ func labs() (lab.Labs, error) {
 func newLabCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "lab",
-		Short: "Create, run, reset, checkpoint, and delete labs",
+		Short: "Create, run, pause, reset, checkpoint, and delete labs",
 	}
 	cmd.AddCommand(newLabCreateCmd(a), newLabListCmd(a), newLabShowCmd(a), newLabUpCmd(a), newLabDownCmd(a), newLabResetCmd(a), newLabDeleteCmd(a), newLabPauseCmd(a), newLabResumeCmd(a), newLabCheckpointCmd(a))
 	return cmd
