@@ -330,3 +330,6 @@ puts every node back on that version and forgets any pending upgrade and any
 upgrade height that `upgrade recover --previous` made the nodes skip. Keys and
 genesis stay. The lab must be down, or pass `--force` to bring it down first.
 Run the same rehearsal again after a reset.
+
+A lab [forked in place](fork-mode.md#fork-in-place) has no genesis to replay,
+so reset refuses it. Delete that lab and create it again.

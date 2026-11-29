@@ -5,6 +5,7 @@ Lab lifecycle lets a user create a fresh or forked local validator network, brin
 ## Sub-features
 
 - `lab-create-up` creates a multi-validator lab and starts it until blocks commit.
+- `lab-create-rehearsal` replays a historical XRPL EVM snapshot to a chosen height, then runs four equal validators on a virtual clock.
 - `lab-inspect` shows lab metadata, ports, accounts, and optional mnemonics.
 - `lab-action-log` records CLI invocations under `$FORKLAB_HOME/logs/<lab>/<day>/<hour>.jsonl`.
 - `lab-reset` wipes chain data so the next `lab up` replays from genesis on the creation binary.
@@ -16,6 +17,7 @@ Lab lifecycle lets a user create a fresh or forked local validator network, brin
 ## How to get to it (user POV)
 
 - Run `forklab lab create`, `lab list`, `lab show`, `lab up`, `status`, `lab checkpoint save|list|restore|delete`, `lab reset`, `lab down`, and `lab delete` in a terminal.
+- Run `forklab lab create --fork <snapshot> --fork-method rehearsal` to create a historical XRPL EVM rehearsal.
 - Open `forklab` with no lab on disk to use the first-run wizard (`Create your first lab`), or press `6` to focus the `Labs` panel (`n` new, `u` up, `d` down, `R` reset, `D` delete, `m` keys and mnemonics, `s` save checkpoint, `r` restore checkpoint, `C` list checkpoints, `X` delete checkpoint, `f` show the selected running lab in the chain panels).
 - Inspect `$FORKLAB_HOME/logs/<lab>/<YYYY-MM-DD>/<HH>.jsonl` for recorded CLI actions.
 
@@ -39,6 +41,16 @@ Preconditions:
 - **Stop and reset.** Bring the lab down and reset it. Run `verify-forklab cli --run <run-id> --capture lab-lifecycle/down-final -- lab down demo --json` followed by `verify-forklab cli --run <run-id> --capture lab-lifecycle/reset -- lab reset demo --json`. Both exit `0` with `ok: true`, and `lab show demo --json` reports `running: false`.
 - **Delete lab.** Remove the stopped lab and confirm via `lab list`. Run `verify-forklab cli --run <run-id> --capture lab-lifecycle/delete -- lab delete demo --json` and `verify-forklab cli --run <run-id> --capture lab-lifecycle/list-after -- lab list --json`. Exit code is `0` and `data` is `[]`.
 - **Fork from a local snapshot archive.** Needs an `xrplevm` snapshot archive on disk, for example one that an earlier fork left in `~/.forklab/snapshots/` (reading the archive does not touch the labs there). Run `verify-forklab cli --run <run-id> --capture lab-lifecycle/fork-create -- lab create forked --profile xrplevm --version 11.1.1 --validators 2 --fork <snapshot.tar.lz4> --json`, `verify-forklab cli --run <run-id> --capture lab-lifecycle/fork-up -- lab up forked --json`, `verify-forklab cli --run <run-id> --capture lab-lifecycle/fork-status -- status --lab forked --json`, and `verify-forklab cli --run <run-id> --capture lab-lifecycle/fork-send -- account send test0 test1 1000 --lab forked --json`. `fork-create` returns `data.mode: "fork"` and the profile chain ID `xrplevm_1440000-1`; `fork-status` reports both nodes `up: true` at a height above the snapshot height, with the snapshot's validators listed and `node0` and `node1` holding most of the voting power; `fork-send` returns `code: 0`. Remove the lab with `lab delete forked --force --json`.
+- **Rehearse a historical XRPL EVM fork with four validators.** Build both executables with `just build build-rehearsal`. Supply the official `exrpd` 11.3.0 binary, a local XRPL EVM testnet snapshot at height `9556515`, and a Comet archive RPC with blocks and signed commits through `9556520`.
+
+  ```sh
+  .agents/skills/verify/scripts/verify-xrpl-rehearsal \
+    --snapshot /path/to/xrp_9556515.tar.lz4 \
+    --exrpd /path/to/exrpd \
+    --archive-rpc https://cosmos-rpc.testnet.xrplevm.org
+  ```
+
+  The recipe uses GET requests to cache the archive responses before it starts the lab in a private network namespace. Pass `--archive-cache` to reuse the raw responses in a prior run's `archive/` evidence directory. On success, the evidence records the canonical application hash at `9556519`, four equal voting powers and their commit signatures, and the first local block at `9556521` at `2026-11-16T08:35:00Z`. It also records the rate of both Comet block time and the EVM `TIMESTAMP` opcode, signer restart continuity, and two checkpoint branches starting with the same captured time. The recipe removes the disposable lab and leaves its evidence directory in `/tmp`.
 
 ## Gotchas
 
@@ -49,3 +61,4 @@ Preconditions:
 - Action logs live outside `labs/<lab>/` under `$FORKLAB_HOME/logs/<lab>/`, so `lab delete` keeps them, while `verify-forklab cleanup` deletes `$FORKLAB_HOME`. Copy log proofs into `$EVIDENCE_DIR` before cleanup.
 - A TUI session writes one record under `$FORKLAB_HOME/logs/_global/` when it exits (`"cmd": "tui"` for `forklab tui`, or `"cmd": ""` for bare `forklab`), while commands executed inside the TUI run with `FORKLAB_ACTION_LOG=off` and write none. `launch` also leaves a `profile edit` record there.
 - Fork mode (`--fork <source>`) requires a profile snapshot name, URL, or regular snapshot archive file (`.tar`, `.tar.gz`, `.tar.lz4`, `.tar.zst`) — directories are rejected — and significant disk space. The private namespace cannot download one, so look for a local archive before you report the fork path as unreachable on the missing snapshot. An archive packed from a fresh forklab lab is not a usable source: the fork stops at `takeover` on the governance quorum check.
+- The historical rehearsal needs disk space for four copies of the snapshot state and its checkpoint. Use a filesystem with reflink support to reduce the space needed by the checkpoint.

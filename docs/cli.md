@@ -85,7 +85,7 @@ For tab completion and the `fl`, `flab`, and `flogs` helpers, see
 | `binary fetch <version> --profile <p>` | Download or build a binary into the cache |
 | `binary build <version> --profile <p>` | Rebuild a `git` or `src` binary |
 | `binary list` | List cached binaries |
-| `lab create <name> --profile <p> --version <v>` | Create a fresh lab, or a forked one with `--fork`; `--cosmovisor` runs the nodes under cosmovisor, `--runtime docker` in containers, `--port-offset` chooses the ports |
+| `lab create <name> --profile <p> --version <v>` | Create a fresh lab, or use `--fork` and choose the [fork method](fork-mode.md). `--fork-method rehearsal` accepts `--fork-height`, `--fork-rpc`, `--start-time`, and `--clock-rate`. `--cosmovisor` runs nodes under cosmovisor, `--runtime docker` runs them in containers, and `--port-offset` chooses their ports |
 | `lab list` | List labs with their state and the RPC port of node 0 |
 | `lab show <name>` | Show nodes, the port offset and ports, and keys (`--show-mnemonics` for mnemonics) |
 | `lab up <name>` | Start the supervisor and nodes and wait for blocks, also while other labs run |

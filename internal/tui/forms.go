@@ -418,6 +418,11 @@ func labCreateSpec(m *Model, wizard bool) *formSpec {
 	if !wizard {
 		fields = append(fields, []fieldSpec{
 			{
+				key: "fork-method", label: "Fork method", kind: fieldSelect, def: "export", show: has("mode", "fork"),
+				options: []option{{"export", "export and replay a genesis"}, {"in-place", "rewrite the snapshot in place"}},
+				hint:    "In place needs no export and far less memory, but one validator then holds nearly all the power, and the profile must declare it.",
+			},
+			{
 				key: "upgrades", label: "Upgrades", kind: fieldSelect, def: "forklab",
 				options: []option{{"forklab", "forklab swaps binaries"}, {"cosmovisor", "cosmovisor swaps binaries"}, {"download", "cosmovisor downloads binaries"}},
 				hint:    "Cosmovisor runs each node and switches binaries at an upgrade, as on a real validator.",
@@ -456,6 +461,9 @@ func labCreateSpec(m *Model, wizard bool) *formSpec {
 					snapshot = name
 				}
 				c = append(c, "--fork", snapshot)
+				if v["fork-method"] == "in-place" {
+					c = append(c, "--fork-method", "in-place")
+				}
 			}
 			if v["chain-id"] != "" {
 				c = append(c, "--chain-id", v["chain-id"])

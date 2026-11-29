@@ -87,7 +87,14 @@ type Fork struct {
 	// Archive is the cached snapshot archive.
 	Archive string `yaml:"archive" json:"archive"`
 	// Height is the exported block height, which the lab continues from.
+	// For a fork in place it is the height the lab was created at.
 	Height int64 `yaml:"height" json:"height"`
+	// Method is ForkInPlace for a fork without a genesis export, and
+	// empty for the export method.
+	Method    string    `yaml:"method,omitempty" json:"method,omitempty"`
+	AppHash   string    `yaml:"app_hash,omitempty" json:"app_hash,omitempty"`
+	FirstTime time.Time `yaml:"first_time,omitempty" json:"first_time,omitzero"`
+	ClockRate int       `yaml:"clock_rate,omitempty" json:"clock_rate,omitempty"`
 }
 
 // Node is one validator node. Its home is <lab>/<Name>.

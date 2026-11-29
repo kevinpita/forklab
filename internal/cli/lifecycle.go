@@ -331,6 +331,10 @@ func newLabResetCmd(a *app) *cobra.Command {
 				return err
 			}
 			actionLab = c.Name
+			// Checked before the lab is brought down for nothing.
+			if c.InPlace() {
+				return fmt.Errorf("lab %s: %w", c.Name, lab.ErrNoReplay)
+			}
 			if err := requireDown(cmd.Context(), c.Name, dir, force); err != nil {
 				return err
 			}

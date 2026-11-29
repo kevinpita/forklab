@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"regexp"
@@ -20,6 +21,9 @@ var (
 	coinRe    = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)([a-zA-Z][a-zA-Z0-9/:._-]{2,127})$`)
 	envKeyRe  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	varRe     = regexp.MustCompile(`\{([^{}]*)\}`)
+	// jsonVarRe finds variables in a JSON template, whose own braces hold
+	// more than a name.
+	jsonVarRe = regexp.MustCompile(`\{([A-Za-z_]+)\}`)
 )
 
 var configFiles = []string{"app.toml", "client.toml", "config.toml"}
@@ -65,12 +69,56 @@ func (c *checker) duration(path, v string) time.Duration {
 }
 
 func (c *checker) template(path, v string) Template {
+	return c.templateWith(path, v, nil)
+}
+
+// templateWith allows the variables in extra besides the profile ones.
+func (c *checker) templateWith(path, v string, extra []string) Template {
+	known := append(slices.Clone(templateVars), extra...)
 	for _, m := range varRe.FindAllStringSubmatch(v, -1) {
-		if !slices.Contains(templateVars, m[1]) {
-			c.fail(path, "unknown template variable {%s}; known: {%s}", m[1], strings.Join(templateVars, "} {"))
+		if !slices.Contains(known, m[1]) {
+			c.fail(path, "unknown template variable {%s}; known: {%s}", m[1], strings.Join(known, "} {"))
 		}
 	}
 	return Template(v)
+}
+
+// inPlace checks the in_place section. The add_validator message must be
+// a JSON object with a type once its variables hold values.
+func (c *checker) inPlace(d *InPlaceDocument) *InPlace {
+	if d == nil {
+		return nil
+	}
+	p := &InPlace{}
+	if len(d.Start) == 0 {
+		c.fail("in_place.start", "required: the chain command that forks a node home in place and runs the node")
+	}
+	for i, a := range d.Start {
+		p.Start = append(p.Start, c.templateWith(fmt.Sprintf("in_place.start[%d]", i), a, InPlaceStartVars))
+	}
+	if d.AddValidator == "" {
+		return p
+	}
+	p.AddValidator = Template(d.AddValidator)
+	known := append(slices.Clone(templateVars), InPlaceValidatorVars...)
+	for _, m := range jsonVarRe.FindAllStringSubmatch(d.AddValidator, -1) {
+		if !slices.Contains(known, m[1]) {
+			c.fail("in_place.add_validator", "unknown template variable {%s}; known: {%s}", m[1], strings.Join(known, "} {"))
+		}
+	}
+	sample := jsonVarRe.ReplaceAllStringFunc(d.AddValidator, func(v string) string {
+		if v == "{consensus_pubkey}" {
+			return "{}"
+		}
+		return "x"
+	})
+	var msg map[string]any
+	if err := json.Unmarshal([]byte(sample), &msg); err != nil {
+		c.fail("in_place.add_validator", "not a JSON object: %v", err)
+	} else if t, _ := msg["@type"].(string); t == "" {
+		c.fail("in_place.add_validator", `the message needs an "@type"`)
+	}
+	return p
 }
 
 // validate checks the document's inline fields without resolving patch files.
@@ -143,6 +191,8 @@ func (d Document) validate() (Profile, error) {
 			p.Snapshots[name] = c.template(path, d.Snapshots[name])
 		}
 	}
+
+	p.InPlace = c.inPlace(d.InPlace)
 
 	c.patches("fresh_patches", d.FreshPatches)
 	c.patches("fork_patches", d.ForkPatches)

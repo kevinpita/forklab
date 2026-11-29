@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/kevinpita/forklab/internal/binary"
 	"github.com/kevinpita/forklab/internal/cli/output"
@@ -59,8 +61,7 @@ type labView struct {
 	lab.Config
 	Dir     string `json:"dir"`
 	Running bool   `json:"running"`
-	// ChainIDSource says where a new lab's chain ID came from: the
-	// --chain-id flag or the profile.
+	// ChainIDSource says where a new lab's chain ID came from.
 	ChainIDSource string         `json:"chain_id_source,omitempty"`
 	Mnemonics     []lab.Mnemonic `json:"mnemonics,omitempty"`
 }
@@ -76,6 +77,11 @@ func (v labView) WriteHuman(w io.Writer) error {
 		chain += " (from " + v.ChainIDSource + ")"
 	}
 	_, _ = fmt.Fprintf(w, "profile %s, version %s, chain %s, %d validators, port offset %d\n", v.Profile.Name, versionText(v.Config), chain, v.Validators, v.PortOffset)
+	if v.Fork != nil && v.Fork.Method == lab.ForkRehearsal {
+		_, _ = fmt.Fprintf(w, "rehearsal: last real height %d, app hash %s, first block time %s, clock rate %dx\n", v.Fork.Height, v.Fork.AppHash, v.Fork.FirstTime.Format(time.RFC3339Nano), v.Fork.ClockRate)
+	} else if v.InPlace() {
+		_, _ = fmt.Fprintf(w, "forked in place at height %d: %s holds nearly all the voting power, and lab reset is not available\n", v.Fork.Height, v.Nodes[0].Name)
+	}
 	if cv := v.Cosmovisor; cv != nil {
 		delivery := "forklab places upgrade binaries"
 		if cv.Download {
@@ -120,9 +126,10 @@ func (v labView) WriteHuman(w io.Writer) error {
 
 func newLabCreateCmd(a *app) *cobra.Command {
 	var in lab.CreateInput
-	var profileName, fork, progressFormat, cosmovisorPath, runtimeName string
+	var profileName, fork, forkMethod, progressFormat, cosmovisorPath, runtimeName string
 	var keepWork, cosmovisor, cosmovisorDownload bool
 	var portOffset int
+	var rehearsal rehearsalFlags
 	var binaries binaryFlags
 	cmd := &cobra.Command{
 		Use:   "create <name>",
@@ -188,8 +195,46 @@ func newLabCreateCmd(a *app) *cobra.Command {
 				return err
 			}
 			chainIDSource := "--chain-id"
-			if in.ChainID == "" {
+			if in.ChainID == "" && forkMethod != lab.ForkRehearsal {
 				in.ChainID, chainIDSource = p.ChainID, "profile "+p.Name
+			}
+			if fork == "" && (forkMethod == lab.ForkInPlace || forkMethod == lab.ForkRehearsal) {
+				return output.Usagef("--fork-method %s needs --fork", forkMethod)
+			}
+			switch forkMethod {
+			case lab.ForkExport:
+			case lab.ForkInPlace:
+				if keepWork {
+					return output.Usagef("--keep-snapshot-work belongs to the export method: a fork in place extracts the snapshot into the lab")
+				}
+				if err := lab.CheckInPlace(p, in.Validators, in.Runtime); err != nil {
+					return output.Usage(err)
+				}
+			case lab.ForkRehearsal:
+				if keepWork {
+					return output.Usagef("--keep-snapshot-work belongs to the export method")
+				}
+				if cosmovisor || cosmovisorDownload || cosmovisorPath != "" {
+					return output.Usagef("--fork-method %s does not support cosmovisor", forkMethod)
+				}
+				if cmd.Flags().Changed("test-accounts") && in.TestAccounts > 0 {
+					return output.Usagef("--fork-method %s does not fund --test-accounts", forkMethod)
+				}
+				in.TestAccounts = 0
+				if !cmd.Flags().Changed("chain-id") {
+					in.ChainID, chainIDSource = lab.RehearsalChainID, "rehearsal default"
+				}
+				if !cmd.Flags().Changed("validators") {
+					in.Validators = lab.RehearsalValidators
+				}
+				if err := lab.CheckRehearsal(p, in.Version, in.ChainID, in.Validators, in.Runtime); err != nil {
+					return output.Usage(err)
+				}
+			default:
+				return output.Usagef("--fork-method must be %s or %s or %s", lab.ForkExport, lab.ForkInPlace, lab.ForkRehearsal)
+			}
+			if err := rehearsal.parse(cmd, forkMethod); err != nil {
+				return err
 			}
 			if fork != "" {
 				vars := profile.Vars{Version: in.Version, OS: runtime.GOOS, Arch: runtime.GOARCH, ChainID: in.ChainID}
@@ -209,11 +254,21 @@ func newLabCreateCmd(a *app) *cobra.Command {
 				if !a.json && in.Reporter == nil {
 					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "forking %s as chain %s (from %s)\n", src, in.ChainID, chainIDSource)
 				}
-				in.Fork = &lab.ForkInput{Source: fork, Export: func(ctx context.Context, bin string) (string, string, error) {
-					return exportSnapshot(ctx, a, cmd.ErrOrStderr(), root, src, snapshot.ExportInput{
-						Reporter: in.Reporter, Binary: bin, Version: in.Version, ChainID: in.ChainID, Args: expand(p.ExportArgs, vars), KeepWork: keepWork,
-					})
-				}}
+				in.Fork = &lab.ForkInput{Source: fork}
+				if forkMethod == lab.ForkExport {
+					in.Fork.Export = func(ctx context.Context, bin string) (string, string, error) {
+						return exportSnapshot(ctx, a, cmd.ErrOrStderr(), root, src, snapshot.ExportInput{
+							Reporter: in.Reporter, Binary: bin, Version: in.Version, ChainID: in.ChainID, Args: expand(p.ExportArgs, vars), KeepWork: keepWork,
+						})
+					}
+				} else {
+					in.Fork.InPlace = func(ctx context.Context, home string) (string, error) {
+						return extractSnapshot(ctx, a, cmd.ErrOrStderr(), root, src, home, in.Reporter)
+					}
+					if forkMethod == lab.ForkRehearsal {
+						in.Fork.Rehearsal = &rehearsal.input
+					}
+				}
 			}
 			in.Binary = func(ctx context.Context) (string, error) {
 				b, err := resolveBinary(ctx, a, cmd.ErrOrStderr(), p, in.Version, binary.Options{Reporter: in.Reporter})
@@ -244,10 +299,15 @@ func newLabCreateCmd(a *app) *cobra.Command {
 	cmd.Flags().StringVar(&profileName, "profile", "", "profile name (required)")
 	cmd.Flags().StringVar(&in.Version, "version", "", "binary version every node starts with (required)")
 	registerCompletion(cmd, "version", completeProfileVersions)
-	cmd.Flags().IntVar(&in.Validators, "validators", 2, "number of validator nodes")
-	cmd.Flags().IntVar(&in.TestAccounts, "test-accounts", 5, "number of funded test accounts")
-	cmd.Flags().StringVar(&in.ChainID, "chain-id", "", "chain ID (default: the profile's)")
-	cmd.Flags().StringVar(&fork, "fork", "", "fork the chain state of a snapshot: a profile snapshot name, a URL, or a .tar.lz4|gz|zst file; the lab runs as the profile's chain_id unless --chain-id is set")
+	cmd.Flags().IntVar(&in.Validators, "validators", 2, "number of validator nodes (4 by default for rehearsal)")
+	cmd.Flags().IntVar(&in.TestAccounts, "test-accounts", 5, "number of funded test accounts (none for rehearsal)")
+	cmd.Flags().StringVar(&in.ChainID, "chain-id", "", "chain ID (default: the profile's, or "+lab.RehearsalChainID+" for rehearsal)")
+	cmd.Flags().StringVar(&fork, "fork", "", "fork the chain state of a snapshot: a profile snapshot name, a URL, or a .tar.lz4|gz|zst file")
+	cmd.Flags().StringVar(&forkMethod, "fork-method", lab.ForkExport, "how to fork: export to a genesis, in-place with the chain binary, or rehearsal for XRPL EVM testnet")
+	cmd.Flags().Int64Var(&rehearsal.input.Height, "fork-height", 0, "last real block height for rehearsal (default: the snapshot height)")
+	cmd.Flags().StringVar(&rehearsal.input.RPC, "fork-rpc", "", "HTTP(S) archive CometBFT RPC for --fork-height")
+	cmd.Flags().StringVar(&rehearsal.start, "start-time", "", "time of the first rehearsal block (RFC3339 with a time zone)")
+	cmd.Flags().IntVar(&rehearsal.input.Rate, "clock-rate", 0, "rehearsal clock multiplier, from 1 to 1000 (default: "+strconv.Itoa(lab.DefaultClockRate)+")")
 	cmd.Flags().BoolVar(&keepWork, "keep-snapshot-work", false, "keep the extracted snapshot data after the export instead of deleting it")
 	cmd.Flags().BoolVar(&cosmovisor, "cosmovisor", false, "run every node under cosmovisor, which then switches binaries at an upgrade")
 	cmd.Flags().BoolVar(&cosmovisorDownload, "cosmovisor-download", false, "let cosmovisor download upgrade binaries from the plan info instead of forklab placing them (implies --cosmovisor)")
@@ -258,6 +318,50 @@ func newLabCreateCmd(a *app) *cobra.Command {
 	_ = cmd.MarkFlagRequired("profile")
 	_ = cmd.MarkFlagRequired("version")
 	return cmd
+}
+
+type rehearsalFlags struct {
+	input lab.RehearsalInput
+	start string
+}
+
+func (r *rehearsalFlags) parse(cmd *cobra.Command, method string) error {
+	flags := cmd.Flags()
+	if method != lab.ForkRehearsal {
+		for _, name := range []string{"fork-height", "fork-rpc", "start-time", "clock-rate"} {
+			if flags.Changed(name) {
+				return output.Usagef("--%s needs --fork-method %s", name, lab.ForkRehearsal)
+			}
+		}
+		return nil
+	}
+	if flags.Changed("fork-height") {
+		if r.input.Height <= 0 {
+			return output.Usagef("--fork-height must be positive")
+		}
+		if r.input.RPC == "" {
+			return output.Usagef("--fork-height needs --fork-rpc")
+		}
+		u, err := url.Parse(r.input.RPC)
+		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return output.Usagef("--fork-rpc must be an HTTP(S) archive RPC URL")
+		}
+	} else if flags.Changed("fork-rpc") {
+		return output.Usagef("--fork-rpc needs --fork-height")
+	}
+	if flags.Changed("start-time") {
+		start, err := time.Parse(time.RFC3339, r.start)
+		if err != nil {
+			return output.Usagef("--start-time must be RFC3339 with a time zone")
+		}
+		r.input.Start = start
+	}
+	if !flags.Changed("clock-rate") {
+		r.input.Rate = lab.DefaultClockRate
+	} else if r.input.Rate < 1 || r.input.Rate > 1000 {
+		return output.Usagef("--clock-rate must be between 1 and 1000")
+	}
+	return nil
 }
 
 func labProfile(base profile.Entry, f binaryFlags, version string) (profile.Entry, error) {
@@ -339,14 +443,13 @@ func expand(ts []profile.Template, vars profile.Vars) []string {
 	return out
 }
 
-// exportSnapshot downloads src into <root>/snapshots and exports its state
-// under <root>/snapshots/work/<key>. Progress and step lines go to stderr
-// unless --json is set.
-func exportSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src string, in snapshot.ExportInput) (archive, exported string, err error) {
-	var log io.Writer
+// fetchSnapshot downloads src into <root>/snapshots, or uses the cached or
+// local archive. Progress goes to stderr unless --json or a reporter is
+// set; log is where the step lines of what follows go, or nil.
+func fetchSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src string, report taskprogress.Reporter) (archive string, log io.Writer, err error) {
 	bar := &progress{w: stderr, last: -1}
 	var onProgress snapshot.Progress
-	if !a.json && in.Reporter == nil {
+	if !a.json && report == nil {
 		log, onProgress = stderr, bar.update
 	}
 	snapshots := filepath.Join(root, "snapshots")
@@ -361,7 +464,7 @@ func exportSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src str
 	} else {
 		message = "Using local snapshot archive"
 	}
-	in.Reporter.Emit(phase, message, taskprogress.Started)
+	report.Emit(phase, message, taskprogress.Started)
 	previous := onProgress
 	downloaded := false
 	archive, err = snapshot.Fetch(ctx, nil, src, snapshots, func(done, total int64) {
@@ -369,11 +472,11 @@ func exportSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src str
 			previous(done, total)
 		}
 		downloaded = downloaded || done > 0
-		in.Reporter.Bytes(phase, "Downloading snapshot", done, total)
+		report.Bytes(phase, "Downloading snapshot", done, total)
 	})
 	bar.end()
 	if err != nil {
-		return "", "", err
+		return "", nil, err
 	}
 	completed := "Local snapshot archive ready"
 	if snapshot.IsURL(src) {
@@ -382,8 +485,19 @@ func exportSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src str
 			completed = "Snapshot downloaded"
 		}
 	}
-	in.Reporter.Emit(phase, completed, taskprogress.Completed)
-	in.Archive, in.WorkDir, in.Log = archive, filepath.Join(snapshots, "work", snapshot.Key(src)), log
+	report.Emit(phase, completed, taskprogress.Completed)
+	return archive, log, nil
+}
+
+// exportSnapshot downloads src into <root>/snapshots and exports its state
+// under <root>/snapshots/work/<key>. Progress and step lines go to stderr
+// unless --json is set.
+func exportSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src string, in snapshot.ExportInput) (archive, exported string, err error) {
+	archive, log, err := fetchSnapshot(ctx, a, stderr, root, src, in.Reporter)
+	if err != nil {
+		return "", "", err
+	}
+	in.Archive, in.WorkDir, in.Log = archive, filepath.Join(root, "snapshots", "work", snapshot.Key(src)), log
 	out, err := snapshot.Export(ctx, in)
 	if err != nil {
 		return "", "", err
@@ -392,6 +506,24 @@ func exportSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src str
 		_, _ = fmt.Fprintf(log, "reusing export %s\n", out.Path)
 	}
 	return archive, out.Path, nil
+}
+
+// extractSnapshot downloads src into <root>/snapshots and extracts its
+// data directory into the node home, for a fork in place.
+func extractSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src, home string, report taskprogress.Reporter) (string, error) {
+	archive, log, err := fetchSnapshot(ctx, a, stderr, root, src, report)
+	if err != nil {
+		return "", err
+	}
+	report.Emit("snapshot.extract", "Extracting snapshot", taskprogress.Started)
+	if log != nil {
+		_, _ = fmt.Fprintf(log, "extract %s into %s\n", archive, filepath.Join(home, "data"))
+	}
+	if _, err := snapshot.Extract(ctx, archive, home); err != nil {
+		return "", err
+	}
+	report.Emit("snapshot.extract", "Snapshot extracted", taskprogress.Completed)
+	return archive, nil
 }
 
 // labRow is one lab list row. A lab whose lab.yaml cannot be read has a nil

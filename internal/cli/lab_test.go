@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/kevinpita/forklab/internal/lab"
 	"github.com/kevinpita/forklab/internal/supervisor"
@@ -131,6 +132,165 @@ func TestLabListAndShowPrintTheRecordedPorts(t *testing.T) {
 	}
 	if _, stdout, _ := run("lab", "show", "second", "--json"); !strings.Contains(stdout, `"port_offset":1000`) {
 		t.Errorf("lab show second --json: want the port offset in\n%s", stdout)
+	}
+}
+
+// The fork method is chosen by the user and never by forklab: the two give
+// different guarantees. A method the profile or the lab's shape cannot
+// serve is a usage error, before anything is fetched.
+func TestLabCreateChecksTheForkMethodBeforeItReachesForASnapshot(t *testing.T) {
+	t.Setenv("FORKLAB_HOME", t.TempDir())
+	t.Setenv("FORKLAB_CONFIG_DIR", t.TempDir())
+	snapshot := "http://127.0.0.1:1/snapshot.tar.lz4"
+	for _, tt := range []struct {
+		name  string
+		flags []string
+		want  string
+	}{
+		{"an unknown method", []string{"--profile", "xrplevm", "--version", "11.2.0", "--fork", snapshot, "--fork-method", "magic"}, "--fork-method must be export or in-place"},
+		{"in place without a snapshot", []string{"--profile", "xrplevm", "--version", "11.2.0", "--fork-method", "in-place"}, "--fork-method in-place needs --fork"},
+		{"a profile that does not declare it", []string{"--profile", "simd", "--version", "0.53.8", "--fork", snapshot, "--fork-method", "in-place"}, "profile simd does not declare in_place"},
+		{"the docker runtime", []string{"--profile", "xrplevm", "--version", "11.2.0", "--fork", snapshot, "--fork-method", "in-place", "--runtime", "docker"}, "docker runtime is not supported"},
+		{"the export method's work directory", []string{"--profile", "xrplevm", "--version", "11.2.0", "--fork", snapshot, "--fork-method", "in-place", "--keep-snapshot-work"}, "--keep-snapshot-work belongs to the export method"},
+	} {
+		args := append([]string{"lab", "create", "demo"}, tt.flags...)
+		if code, _, stderr := run(args...); code != 2 || !strings.Contains(stderr, tt.want) {
+			t.Errorf("%s: exit %d, want the usage error 2 with %q: %s", tt.name, code, tt.want, stderr)
+		}
+	}
+	// Without add_validator in the profile, a second validator is refused.
+	if code, _, stderr := run("profile", "edit", "xrplevm", "--in-place-add-validator", ""); code != 0 {
+		t.Fatalf("profile edit: exit %d: %s", code, stderr)
+	}
+	args := []string{"lab", "create", "demo", "--profile", "xrplevm", "--version", "11.2.0", "--fork", snapshot, "--fork-method", "in-place", "--validators", "2"}
+	if code, _, stderr := run(args...); code != 2 || !strings.Contains(stderr, "can only have 1 validator, not 2") {
+		t.Errorf("two validators without add_validator: exit %d: %s", code, stderr)
+	}
+}
+
+// A lab forked in place cannot replay a genesis: reset says so and leaves
+// the lab as it is, and show names the method.
+func TestLabForkedInPlaceRefusesResetAndShowsItsMethod(t *testing.T) {
+	dir := newShellLab(t)
+	c, err := lab.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Mode, c.Fork = lab.ModeFork, &lab.Fork{Source: "s.tar.lz4", Archive: "/s.tar.lz4", Height: 900, Method: lab.ForkInPlace}
+	if err := lab.Save(dir, c); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := run("lab", "reset", "demo", "--force")
+	if code != 1 || !strings.Contains(stderr, "forked in place and has no genesis to replay") {
+		t.Fatalf("lab reset: exit %d: %s", code, stderr)
+	}
+	code, stdout, stderr := run("lab", "show", "demo")
+	if code != 0 || !strings.Contains(stdout, "forked in place at height 900: node0 holds nearly all the voting power") {
+		t.Fatalf("lab show: exit %d: %s%s", code, stdout, stderr)
+	}
+	code, stdout, _ = run("lab", "show", "demo", "--json")
+	if code != 0 || !strings.Contains(stdout, `"method":"in-place"`) {
+		t.Fatalf("lab show --json lacks the method: %s", stdout)
+	}
+}
+
+func TestLabRehearsalChecksFlagsBeforeReachingForASnapshot(t *testing.T) {
+	t.Setenv("FORKLAB_HOME", t.TempDir())
+	t.Setenv("FORKLAB_CONFIG_DIR", t.TempDir())
+	snapshot := "http://127.0.0.1:1/snap.tar.lz4"
+	base := []string{"lab", "create", "demo", "--profile", "xrplevm", "--version", "11.3.0"}
+	for _, tt := range []struct {
+		name  string
+		flags []string
+		want  string
+	}{
+		{"snapshot required", []string{"--fork", ""}, "--fork-method rehearsal needs --fork"},
+		{"export work", []string{"--keep-snapshot-work"}, "--keep-snapshot-work belongs to the export method"},
+		{"docker", []string{"--runtime", "docker"}, "rehearsal requires the host runtime"},
+		{"chain ID", []string{"--chain-id", "xrplevm_1440000-1"}, "xrplevm_1449000-1"},
+		{"empty chain ID", []string{"--chain-id", ""}, "xrplevm_1449000-1"},
+		{"validator count", []string{"--validators", "2"}, "rehearsal requires exactly 4 validators"},
+		{"binary version", []string{"--version", "11.2.0"}, "11.3.0"},
+		{"binary name", []string{"--profile", "simd", "--binary", "11.3.0=path:/not-used/simd"}, "exrpd"},
+		{"test accounts", []string{"--test-accounts", "1"}, "does not fund --test-accounts"},
+		{"cosmovisor", []string{"--cosmovisor"}, "does not support cosmovisor"},
+		{"zero height", []string{"--fork-height", "0"}, "--fork-height must be positive"},
+		{"negative height", []string{"--fork-height", "-1"}, "--fork-height must be positive"},
+		{"height without RPC", []string{"--fork-height", "42"}, "--fork-height needs --fork-rpc"},
+		{"non-HTTP RPC", []string{"--fork-height", "42", "--fork-rpc", "tcp://archive.example"}, "--fork-rpc must be an HTTP(S) archive RPC URL"},
+		{"RPC without height", []string{"--fork-rpc", "https://archive.example"}, "--fork-rpc needs --fork-height"},
+		{"start without zone", []string{"--start-time", "2026-01-02T03:04:05"}, "--start-time must be RFC3339 with a time zone"},
+		{"empty start", []string{"--start-time", ""}, "--start-time must be RFC3339 with a time zone"},
+		{"zero rate", []string{"--clock-rate", "0"}, "--clock-rate must be between 1 and 1000"},
+		{"rate too high", []string{"--clock-rate", "1001"}, "--clock-rate must be between 1 and 1000"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append(base, "--fork", snapshot, "--fork-method", "rehearsal")
+			code, _, stderr := run(append(args, tt.flags...)...)
+			if code != 2 || !strings.Contains(stderr, tt.want) {
+				t.Fatalf("exit %d, want usage error containing %q: %s", code, tt.want, stderr)
+			}
+		})
+	}
+	for _, method := range []string{"export", "in-place"} {
+		for _, flag := range [][]string{{"--fork-height", "1"}, {"--fork-rpc", "https://archive.example"}, {"--start-time", "2026-01-02T03:04:05Z"}, {"--clock-rate", "8"}} {
+			args := append(base, "--fork", snapshot, "--fork-method", method)
+			code, _, stderr := run(append(args, flag...)...)
+			if want := flag[0] + " needs --fork-method rehearsal"; code != 2 || !strings.Contains(stderr, want) {
+				t.Errorf("%s %v: exit %d, want usage error containing %q: %s", method, flag, code, want, stderr)
+			}
+		}
+	}
+}
+
+func TestLabRehearsalValidDefaultsAndExplicitFlagsReachSnapshotLookup(t *testing.T) {
+	t.Setenv("FORKLAB_HOME", t.TempDir())
+	t.Setenv("FORKLAB_CONFIG_DIR", t.TempDir())
+	base := []string{"lab", "create", "demo", "--profile", "xrplevm", "--version", "11.3.0", "--fork-method", "rehearsal", "--fork", filepath.Join(t.TempDir(), "missing.tar.lz4")}
+	for _, flags := range [][]string{
+		nil,
+		{"--clock-rate", "1"},
+		{"--clock-rate", "1000", "--start-time", "2026-01-02T03:04:05-05:00", "--fork-height", "42", "--fork-rpc", "https://archive.example", "--validators", "4", "--chain-id", "xrplevm_1449000-1", "--test-accounts", "0"},
+	} {
+		code, _, stderr := run(append(base, flags...)...)
+		if code != 2 || !strings.Contains(stderr, "is not a snapshot name, a URL, or a file") {
+			t.Errorf("%v: exit %d, want only the snapshot lookup error: %s", flags, code, stderr)
+		}
+	}
+}
+
+func TestLabShowRehearsalReportsItsAnchorAndClock(t *testing.T) {
+	dir := newShellLab(t)
+	c, err := lab.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Mode = lab.ModeFork
+	c.Fork = &lab.Fork{
+		Method: lab.ForkRehearsal, Height: 900, AppHash: "AABBCCDD",
+		FirstTime: time.Date(2026, time.January, 2, 3, 4, 5, 123000000, time.UTC),
+		ClockRate: 8,
+	}
+	if err := lab.Save(dir, c); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := run("lab", "show", "demo")
+	if code != 0 || !strings.Contains(stdout, "rehearsal: last real height 900, app hash AABBCCDD, first block time 2026-01-02T03:04:05.123Z, clock rate 8x") || strings.Contains(stdout, "nearly all the voting power") {
+		t.Fatalf("lab show: exit %d: %s%s", code, stdout, stderr)
+	}
+	code, stdout, stderr = run("lab", "show", "demo", "--json")
+	var env struct {
+		Data struct {
+			Fork map[string]any `json:"fork"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &env); code != 0 || err != nil {
+		t.Fatalf("lab show --json: exit %d, %v: %s%s", code, err, stdout, stderr)
+	}
+	for field, want := range map[string]any{"method": "rehearsal", "height": float64(900), "app_hash": "AABBCCDD", "first_time": "2026-01-02T03:04:05.123Z", "clock_rate": float64(8)} {
+		if got := env.Data.Fork[field]; got != want {
+			t.Errorf("fork.%s = %v, want %v", field, got, want)
+		}
 	}
 }
 

@@ -53,20 +53,24 @@ With Go 1.27.3 or later:
 go install github.com/kevinpita/forklab/cmd/forklab@latest
 ```
 
+The optional `forklab-rehearsal` helper is required for in-place XRPL EVM
+forks. To build it from a checkout, use `just build-rehearsal`, then place
+`bin/forklab-rehearsal` beside the installed `forklab` executable.
+
 Or download a release archive for Linux or macOS (amd64 or arm64) from the
 [releases page](https://github.com/kevinpita/forklab/releases), check it
-against `checksums.txt`, and put `forklab` on your `PATH`:
+against `checksums.txt`, and put both binaries on your `PATH`:
 
 ```sh
 tar xzf forklab_0.2.0_linux_amd64.tar.gz
-install forklab ~/.local/bin/
+install forklab forklab-rehearsal ~/.local/bin/
 forklab version
 ```
 
 With Nix, run `nix run github:kevinpita/forklab`. The flake also exports
-`overlays.default`, which adds `pkgs.forklab`. The package installs shell
-completions and the agent skill at `share/forklab/.agents/skills/forklab`.
-The version that the package reports is the commit hash.
+`overlays.default`, which adds `pkgs.forklab`. The package installs the
+helper beside `forklab`, shell completions, and the agent skill at
+`share/forklab/.agents/skills/forklab`. The reported version is the commit hash.
 
 > [!NOTE]
 > A `go install` build reports its module version, for example `v0.2.0`.

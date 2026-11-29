@@ -82,10 +82,21 @@ A fresh lab builds genesis. `lab create --fork` imports snapshot state and
 replaces the validator set. Follow [profiles](profiles.md) and
 [fork mode](fork-mode.md) for chain IDs, snapshots, genesis corrections, and
 memory limits. On Linux, forklab sets `GOMEMLIMIT` for itself, export,
-validation, and nodes unless `GOMEMLIMIT` is already in the environment, warns
-on stderr when a fork snapshot may not fit in memory, and reports `exit_hint`
-in `node list --json` when a node is killed outside forklab (such as an OOM
-kill).
+validation, and nodes unless `GOMEMLIMIT` is already in the environment. It
+warns on stderr when a fork snapshot may not fit in memory and reports
+`exit_hint` in `node list --json` when a node is killed outside forklab.
+
+`--fork-method in-place` avoids the genesis export for a profile that
+declares `in_place`. Read [fork in place](fork-mode.md#fork-in-place) and
+let the user choose the method. An in-place fork has `fork.method` set to
+`in-place` in `lab show --json`, one validator with nearly all the voting
+power, and no `lab reset`.
+
+For a four-validator XRPL EVM testnet fork, use the
+[rehearsal method](fork-mode.md#xrpl-evm-testnet-rehearsal). Ask the
+[fork planning questions](../.agents/skills/forklab/SKILL.md#operate-forklab)
+before choosing the source height, first local block time, or clock rate.
+
 A lab created with `--runtime docker` runs each node in a container named
 `forklab-<lab>-node<i>` instead of a host process. Its nodes have a
 `container` and no `pid` in `node list --json`, and `runtime` in

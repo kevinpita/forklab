@@ -160,6 +160,16 @@ func TestFormArgv(t *testing.T) {
 			"forklab lab create f --profile xrplevm --version 11.1.1 --validators 2 --fork /tmp/s.tar.lz4 --chain-id xrplevm_1449999-1 --json",
 		},
 		{
+			"lab create fork in place", labForm,
+			map[string]string{"name": "f", "profile": "xrplevm", "version": "11.1.1", "mode": "fork", "snapshot": "/tmp/s.tar.lz4", "fork-method": "in-place", "chain-id": "xrplevm_1449999-1"},
+			"forklab lab create f --profile xrplevm --version 11.1.1 --validators 2 --fork /tmp/s.tar.lz4 --fork-method in-place --chain-id xrplevm_1449999-1 --json",
+		},
+		{
+			"lab create fresh ignores the fork method", labForm,
+			map[string]string{"name": "f", "profile": "lsimd", "version": "0.53.8", "fork-method": "in-place"},
+			"forklab lab create f --profile lsimd --version 0.53.8 --validators 2 --json",
+		},
+		{
 			"lab create cosmovisor", labForm,
 			map[string]string{"name": "cv", "profile": "lsimd", "version": "0.53.8", "upgrades": "download", "cosmovisor-bin": "/x/cosmovisor"},
 			"forklab lab create cv --profile lsimd --version 0.53.8 --validators 2 --cosmovisor-download --cosmovisor-bin /x/cosmovisor --json",

@@ -86,11 +86,12 @@ type exitInfo struct {
 // watch of an adopted process run under wg and end when stop closes, so a
 // supervisor that has left touches nothing.
 type node struct {
-	log  *log.Logger
-	sub  LineSubscriber
-	stop <-chan struct{}
-	wg   *sync.WaitGroup
-	rt   runtime
+	log          *log.Logger
+	sub          LineSubscriber
+	stop         <-chan struct{}
+	wg           *sync.WaitGroup
+	rt           runtime
+	prepareStart func(NodeSpec) error
 
 	ops     sync.Mutex
 	mu      sync.Mutex
@@ -162,6 +163,11 @@ func (n *node) start(procs int) error {
 		return nil
 	}
 	spec := n.currentSpec()
+	if n.prepareStart != nil {
+		if err := n.prepareStart(spec); err != nil {
+			return fmt.Errorf("start node %d: %w", spec.Index, err)
+		}
+	}
 	if spec.Cosmovisor != nil {
 		if err := spec.cosmovisorDir().prepare(spec.Binary); err != nil {
 			return fmt.Errorf("start node %d: %w", spec.Index, err)

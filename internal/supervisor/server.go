@@ -122,6 +122,16 @@ func Run(ctx context.Context, opts Options) error {
 		}
 		s.nodes = append(s.nodes, n)
 	}
+	clock, err := startRehearsal(labDir, specs, lock, s.log)
+	if err != nil {
+		return err
+	}
+	if clock != nil {
+		defer clock.close()
+		for _, n := range s.nodes {
+			n.prepareStart = clock.prepare
+		}
+	}
 	for _, n := range s.nodes {
 		if err := n.adopt(); err != nil {
 			s.log.Printf("node %d: adopt: %v", n.spec.Index, err)

@@ -18,6 +18,17 @@ description: "Use for any localnet or local chain work on Cosmos SDK chains: sta
    lab operation. When several labs run, a command that needs a lab cannot
    pick one for you. Read the lab's ports from `nodes[].ports`.
    For lab creation, establish the destination name and profile.
+   Before creating a fork, ask one short question covering the choices the
+   test still leaves open: "Is the snapshot height fine, or do you need a
+   particular source block? Does the first local block need a specific UTC
+   time? Use a faster chain clock, or keep real time?" Skip choices the user
+   already made. Accept "no preference" without asking again.
+   For an [XRPL EVM rehearsal](../../../docs/fork-mode.md#xrpl-evm-testnet-rehearsal),
+   recommend the snapshot height, the default first block time, and 8x for
+   local development. Recommend 1x when comparing on-chain time with a
+   relayer, a wallet deadline, or another real clock. A faster chain clock
+   shortens on-chain waits, not the time to execute a block. If the requested
+   method cannot supply a required setting, say so before creating the lab.
    When the chain has no profile, `profile import <chain> --json` writes one
    from the cosmos/chain-registry entry. Read `todo`, `upgrade_names`, and
    each `guess` source in its result before `lab create`.
@@ -30,7 +41,8 @@ description: "Use for any localnet or local chain work on Cosmos SDK chains: sta
    upgrade or a binary change, read `cosmovisor` and `runtime` in `lab show <lab>
    --json`: with `cosmovisor` set, cosmovisor switches the binaries and
    forklab only delivers them; with `runtime` `docker`, each node is a
-   container and has no pid.
+   container and has no pid. With `fork.method` `in-place`, node0 holds
+   nearly all the voting power and `lab reset` is not available.
    Finish with the target, operation, and relevant current state established.
 5. Execute the requested work using `--json` where supported. Parse the
    output as specified below, and inspect the process exit status. On a fork

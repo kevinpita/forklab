@@ -406,11 +406,16 @@ var listFlags = []struct{ prefix, flag string }{
 	{"snapshots", "snapshot"},
 	{"fresh_patches", "fresh-patch"},
 	{"fork_patches", "fork-patch"},
+	{"in_place.start", "in-place-arg"},
+	{"in_place.add_validator", "in-place-add-validator"},
 }
 
 type docFlags struct {
 	exportArgs, freshPatches, forkPatches       []string
 	noExportArgs, noFreshPatches, noForkPatches bool
+	inPlaceArgs                                 []string
+	inPlaceAddValidator                         string
+	noInPlace                                   bool
 	snapshots, extraPorts                       []string
 	binaryFlags
 	removeBinaries, removeSnapshots []string
@@ -458,6 +463,9 @@ func (f *docFlags) register(fs *pflag.FlagSet) {
 	fs.BoolVar(&f.noFreshPatches, "no-fresh-patches", false, "clear fresh_patches")
 	fs.StringArrayVar(&f.forkPatches, "fork-patch", nil, "gojq patch for forked genesis; repeat for each, replaces the list")
 	fs.BoolVar(&f.noForkPatches, "no-fork-patches", false, "clear fork_patches")
+	fs.StringArrayVar(&f.inPlaceArgs, "in-place-arg", nil, "argument template of the chain command that forks a snapshot in place; repeat for each, replaces the list")
+	fs.StringVar(&f.inPlaceAddValidator, "in-place-add-validator", "", "JSON template of the governance message that adds a validator to a lab forked in place; empty unsets it")
+	fs.BoolVar(&f.noInPlace, "no-in-place", false, "remove in_place")
 	f.binaryFlags.register(fs)
 	fs.StringArrayVar(&f.removeBinaries, "remove-binary", nil, "VERSION to remove")
 	fs.StringArrayVar(&f.snapshots, "snapshot", nil, "NAME=URL")
@@ -493,6 +501,24 @@ func (f *docFlags) apply(fs *pflag.FlagSet, d *profile.Document) error {
 	}
 	if len(f.forkPatches) > 0 {
 		d.ForkPatches = f.forkPatches
+	}
+
+	if f.noInPlace {
+		d.InPlace = nil
+	}
+	if len(f.inPlaceArgs) > 0 || fs.Changed("in-place-add-validator") {
+		// The document may share the section with the profile it came from.
+		section := profile.InPlaceDocument{}
+		if d.InPlace != nil {
+			section = *d.InPlace
+		}
+		if len(f.inPlaceArgs) > 0 {
+			section.Start = f.inPlaceArgs
+		}
+		if fs.Changed("in-place-add-validator") {
+			section.AddValidator = f.inPlaceAddValidator
+		}
+		d.InPlace = &section
 	}
 
 	for _, v := range f.removeBinaries {

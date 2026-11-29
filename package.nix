@@ -7,6 +7,19 @@
   rev,
 }:
 
+let
+  rehearsal = buildGo127Module {
+    pname = "forklab-rehearsal";
+    inherit version;
+    src = ./tools/rehearsal;
+    vendorHash = "sha256-Kp+LivlkBrhKFm3oYMlePh6WqKPSIgSbdp+vN5mv8+M=";
+    subPackages = [ "." ];
+    env.CGO_ENABLED = 0;
+    postInstall = ''
+      mv "$out/bin/rehearsal" "$out/bin/forklab-rehearsal"
+    '';
+  };
+in
 buildGo127Module {
   pname = "forklab";
   inherit version;
@@ -42,6 +55,7 @@ buildGo127Module {
   # The skill links to ../../../docs and docs link to ../examples/runbooks,
   # so keep the release archive layout.
   postInstall = ''
+    cp ${rehearsal}/bin/forklab-rehearsal "$out/bin/"
     share="$out/share/forklab"
     mkdir -p "$share/.agents/skills" "$share/examples"
     cp -r docs "$share/docs"
