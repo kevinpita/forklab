@@ -33,6 +33,17 @@ func labs() (lab.Labs, error) {
 	return lab.Labs{Dir: filepath.Join(home, "labs")}, err
 }
 
+func getLab(name string) (lab.Config, string, error) {
+	l, err := labs()
+	if err != nil {
+		return lab.Config{}, "", err
+	}
+	if err := lab.CheckName(name); err != nil {
+		return lab.Config{}, "", output.Usage(err)
+	}
+	return l.Get(name)
+}
+
 func newLabCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "lab",
@@ -609,14 +620,7 @@ func newLabShowCmd(a *app) *cobra.Command {
 		Short:             "Show a lab's nodes, ports, and keys",
 		Args:              cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			l, err := labs()
-			if err != nil {
-				return err
-			}
-			if err := lab.CheckName(args[0]); err != nil {
-				return output.Usage(err)
-			}
-			c, dir, err := l.Get(args[0])
+			c, dir, err := getLab(args[0])
 			if err != nil {
 				return err
 			}

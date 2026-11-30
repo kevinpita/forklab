@@ -3,10 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 
 	"github.com/kevinpita/forklab/internal/cli/output"
 	"github.com/kevinpita/forklab/internal/runbook"
@@ -53,35 +50,8 @@ func newRunbookWriteCmd(a *app) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		path := args[0]
-		if force {
-			f, err := os.CreateTemp(filepath.Dir(path), ".runbook-*")
-			if err != nil {
-				return err
-			}
-			defer func() { _ = f.Close(); _ = os.Remove(f.Name()) }()
-			if _, err := f.Write(data); err != nil {
-				return err
-			}
-			if err := f.Close(); err != nil {
-				return err
-			}
-			if err := os.Rename(f.Name(), path); err != nil {
-				return err
-			}
-		} else {
-			f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-			if err != nil {
-				return fmt.Errorf("save runbook: %w (use --force to overwrite)", err)
-			}
-			_, writeErr := f.Write(data)
-			closeErr := f.Close()
-			if writeErr != nil {
-				return writeErr
-			}
-			if closeErr != nil {
-				return closeErr
-			}
+		if err := writeNewOrForceFile(args[0], data, force, "runbook"); err != nil {
+			return err
 		}
 		return a.print(cmd, runbookValidation{Name: d.Name, Steps: len(d.Steps)})
 	}}

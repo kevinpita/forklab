@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 
 	"github.com/kevinpita/forklab/internal/chain"
 	"github.com/kevinpita/forklab/internal/cli/output"
@@ -35,31 +33,7 @@ func writeProposalFile(path string, value any, force bool) error {
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
-	if force {
-		f, err := os.CreateTemp(filepath.Dir(path), ".proposal-*")
-		if err != nil {
-			return err
-		}
-		defer func() { _ = f.Close(); _ = os.Remove(f.Name()) }()
-		if _, err = f.Write(data); err != nil {
-			return err
-		}
-		if err = f.Close(); err != nil {
-			return err
-		}
-		return os.Rename(f.Name(), path)
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("save proposal: %w (use --force to overwrite)", err)
-	}
-	_, err = f.Write(data)
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	return closeErr
+	return writeNewOrForceFile(path, append(data, '\n'), force, "proposal")
 }
 
 func newGovWriteCmd(a *app) *cobra.Command {

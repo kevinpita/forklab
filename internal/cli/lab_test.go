@@ -42,6 +42,13 @@ func TestLabInvalidNameIsAUsageError(t *testing.T) {
 	for _, args := range [][]string{
 		{"lab", "show", "../x"},
 		{"lab", "delete", "Bad"},
+		{"lab", "up", "../x"},
+		{"lab", "down", "Bad"},
+		{"lab", "reset", "../x"},
+		{"lab", "checkpoint", "list", "../x"},
+		{"lab", "checkpoint", "save", "../x", "snap"},
+		{"lab", "checkpoint", "restore", "Bad", "snap"},
+		{"lab", "checkpoint", "delete", "../x", "snap"},
 		{"lab", "create", "a/b", "--profile", "simd", "--version", "0.53.8"},
 	} {
 		if code, _, stderr := run(args...); code != 2 {

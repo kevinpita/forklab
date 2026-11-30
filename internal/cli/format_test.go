@@ -3,8 +3,13 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/kevinpita/forklab/internal/lab"
 	"github.com/spf13/cobra"
 )
 
@@ -48,5 +53,46 @@ func TestProgressFlags(t *testing.T) {
 	pf.format = "pretty"
 	if _, err := pf.reporter(&bytes.Buffer{}); err == nil {
 		t.Fatal("pretty format accepted")
+	}
+}
+
+func TestWriteNewOrForceFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "item.yaml")
+	if err := writeNewOrForceFile(path, []byte("first\n"), false, "runbook"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeNewOrForceFile(path, []byte("second\n"), false, "runbook"); err == nil || !strings.Contains(err.Error(), "save runbook:") {
+		t.Fatalf("overwrite without force: err = %v", err)
+	}
+	if err := writeNewOrForceFile(path, []byte("second\n"), true, "runbook"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "second\n" {
+		t.Fatalf("content = %q (%v), want second", data, err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil || fi.Mode().Perm() != 0o644 {
+		t.Fatalf("mode = %o (%v), want 644", fi.Mode().Perm(), err)
+	}
+}
+
+func TestCheckpointListDeduplicatesVersionsGlobally(t *testing.T) {
+	var b bytes.Buffer
+	list := checkpointList{{
+		Name:      "snap",
+		Height:    10,
+		CreatedAt: time.Unix(0, 0).UTC(),
+		Nodes: []lab.CheckpointNode{
+			{Version: "1.0.0"},
+			{Version: "2.0.0"},
+			{Version: "1.0.0"},
+		},
+	}}
+	if err := list.WriteHuman(&b); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "1.0.0, 2.0.0") || strings.Contains(b.String(), "1.0.0, 2.0.0, 1.0.0") {
+		t.Errorf("checkpoint output = %q", b.String())
 	}
 }

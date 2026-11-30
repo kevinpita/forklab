@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,7 +73,7 @@ func (l checkpointList) WriteHuman(w io.Writer) error {
 	for _, cp := range l {
 		var versions []string
 		for _, n := range cp.Nodes {
-			if len(versions) == 0 || versions[len(versions)-1] != n.Version {
+			if !slices.Contains(versions, n.Version) {
 				versions = append(versions, n.Version)
 			}
 		}
@@ -113,11 +114,7 @@ func newLabCheckpointSaveCmd(a *app) *cobra.Command {
 			if err := lab.CheckCheckpointName(args[1]); err != nil {
 				return output.Usage(err)
 			}
-			l, err := labs()
-			if err != nil {
-				return err
-			}
-			c, dir, err := l.Get(args[0])
+			c, dir, err := getLab(args[0])
 			if err != nil {
 				return err
 			}
@@ -146,11 +143,7 @@ func newLabCheckpointListCmd(a *app) *cobra.Command {
 		Short:             "List a lab's checkpoints",
 		Args:              cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			l, err := labs()
-			if err != nil {
-				return err
-			}
-			c, dir, err := l.Get(args[0])
+			c, dir, err := getLab(args[0])
 			if err != nil {
 				return err
 			}
@@ -175,11 +168,7 @@ func newLabCheckpointRestoreCmd(a *app) *cobra.Command {
 			if err := lab.CheckCheckpointName(args[1]); err != nil {
 				return output.Usage(err)
 			}
-			l, err := labs()
-			if err != nil {
-				return err
-			}
-			c, dir, err := l.Get(args[0])
+			c, dir, err := getLab(args[0])
 			if err != nil {
 				return err
 			}
@@ -221,11 +210,7 @@ func newLabCheckpointDeleteCmd(a *app) *cobra.Command {
 			if err := lab.CheckCheckpointName(args[1]); err != nil {
 				return output.Usage(err)
 			}
-			l, err := labs()
-			if err != nil {
-				return err
-			}
-			c, dir, err := l.Get(args[0])
+			c, dir, err := getLab(args[0])
 			if err != nil {
 				return err
 			}

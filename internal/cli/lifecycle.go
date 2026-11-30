@@ -151,11 +151,7 @@ func newLabUpCmd(a *app) *cobra.Command {
 		Short:             "Start a lab's supervisor and nodes and wait for blocks",
 		Args:              cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			l, err := labs()
-			if err != nil {
-				return err
-			}
-			c, dir, err := l.Get(args[0])
+			c, dir, err := getLab(args[0])
 			if err != nil {
 				return err
 			}
@@ -273,11 +269,7 @@ func newLabDownCmd(a *app) *cobra.Command {
 		Short:             "Stop a lab's nodes and supervisor",
 		Args:              cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			l, err := labs()
-			if err != nil {
-				return err
-			}
-			c, dir, err := l.Get(args[0])
+			c, dir, err := getLab(args[0])
 			if err != nil {
 				return err
 			}
@@ -322,11 +314,7 @@ func newLabResetCmd(a *app) *cobra.Command {
 		Short:             "Wipe every node's chain data so the lab replays from genesis",
 		Args:              cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			l, err := labs()
-			if err != nil {
-				return err
-			}
-			c, dir, err := l.Get(args[0])
+			c, dir, err := getLab(args[0])
 			if err != nil {
 				return err
 			}
