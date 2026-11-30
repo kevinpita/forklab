@@ -67,7 +67,11 @@ func TestRehearsalInputs(t *testing.T) {
 
 func TestRehearsalCannotReset(t *testing.T) {
 	dir := t.TempDir()
-	if err := Save(dir, Config{Name: "rehearsal", Fork: &Fork{Method: ForkRehearsal}}); err != nil {
+	cfg := Config{Name: "rehearsal", Fork: &Fork{Method: ForkRehearsal}}
+	if !cfg.Rehearsal() || cfg.InPlace() || cfg.CanReplay() {
+		t.Fatalf("Rehearsal=%v InPlace=%v CanReplay=%v, want true/false/false", cfg.Rehearsal(), cfg.InPlace(), cfg.CanReplay())
+	}
+	if err := Save(dir, cfg); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Reset(context.Background(), dir, ""); !errors.Is(err, ErrNoReplay) {

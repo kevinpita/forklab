@@ -101,11 +101,11 @@ func ToHeight(ctx context.Context, home, chainBin, sourceRPC string, target int6
 		if e != nil {
 			return e
 		}
-		if e = saveBlock(home, block, parts, commit, s.LastBlockHeight != target); e != nil {
-			return e
-		}
 		if s.LastBlockHeight == target {
-			return nil
+			return verifyBlockstore(home, block)
+		}
+		if e = saveBlock(home, block, parts, commit); e != nil {
+			return e
 		}
 		if e = runBlock(ctx, home, chainBin, h, workDir); e != nil {
 			return e
@@ -217,7 +217,7 @@ func loadState(home string) (s sm.State, err error) {
 	return s, nil
 }
 
-func saveBlock(home string, b *types.Block, p *types.PartSet, c *types.Commit, write bool) (err error) {
+func withBlockstore(home string, fn func(*store.BlockStore) error) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			err = fmt.Errorf("invalid snapshot blockstore: %v", v)
@@ -228,26 +228,41 @@ func saveBlock(home string, b *types.Block, p *types.PartSet, c *types.Commit, w
 		return err
 	}
 	defer func() { err = errors.Join(err, d.Close()) }()
-	bs := store.NewBlockStore(d)
+	return fn(store.NewBlockStore(d))
+}
+
+func checkBlockstoreAt(bs *store.BlockStore, b *types.Block) error {
 	switch bs.Height() {
 	case b.Height - 1:
-		if write {
-			bs.SaveBlock(b, p, c)
-		}
+		return nil
 	case b.Height:
 		cached := bs.LoadBlock(b.Height)
 		if cached == nil || !bytes.Equal(cached.Hash(), b.Hash()) {
 			return fmt.Errorf("conflicting stored block %d", b.Height)
 		}
-		if write {
-			if err = bs.SaveSeenCommit(b.Height, c); err != nil {
-				return err
-			}
-		}
+		return nil
 	default:
 		return fmt.Errorf("blockstore height %d is incompatible with replay height %d", bs.Height(), b.Height)
 	}
-	return nil
+}
+
+func verifyBlockstore(home string, b *types.Block) error {
+	return withBlockstore(home, func(bs *store.BlockStore) error {
+		return checkBlockstoreAt(bs, b)
+	})
+}
+
+func saveBlock(home string, b *types.Block, p *types.PartSet, c *types.Commit) error {
+	return withBlockstore(home, func(bs *store.BlockStore) error {
+		if err := checkBlockstoreAt(bs, b); err != nil {
+			return err
+		}
+		if bs.Height() == b.Height-1 {
+			bs.SaveBlock(b, p, c)
+			return nil
+		}
+		return bs.SaveSeenCommit(b.Height, c)
+	})
 }
 
 func runBlock(ctx context.Context, home, bin string, h int64, workDir string) (err error) {

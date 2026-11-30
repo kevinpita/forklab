@@ -510,7 +510,7 @@ func (b *builder) finish(c *Config) error {
 		return err
 	}
 	b.in.Reporter.Emit("lab.config", "Validators configured", progress.Completed)
-	if c.Fork != nil && c.Fork.Method == ForkRehearsal {
+	if c.Rehearsal() {
 		if err := b.forkRehearsal(c); err != nil {
 			return err
 		}

@@ -76,7 +76,7 @@ func (v labView) WriteHuman(w io.Writer) error {
 		chain += " (from " + v.ChainIDSource + ")"
 	}
 	_, _ = fmt.Fprintf(w, "profile %s, version %s, chain %s, %d validators, port offset %d\n", v.Profile.Name, versionText(v.Config), chain, v.Validators, v.PortOffset)
-	if v.Fork != nil && v.Fork.Method == lab.ForkRehearsal {
+	if v.Rehearsal() {
 		_, _ = fmt.Fprintf(w, "rehearsal: last real height %d, app hash %s, first block time %s, clock rate %dx\n", v.Fork.Height, v.Fork.AppHash, v.Fork.FirstTime.Format(time.RFC3339Nano), v.Fork.ClockRate)
 	} else if v.InPlace() {
 		_, _ = fmt.Fprintf(w, "forked in place at height %d: %s holds nearly all the voting power, and lab reset is not available\n", v.Fork.Height, v.Nodes[0].Name)

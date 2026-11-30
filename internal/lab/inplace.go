@@ -35,10 +35,19 @@ const (
 // ErrNoReplay means the lab has no genesis its nodes could replay.
 var ErrNoReplay = errors.New("the lab was forked in place and has no genesis to replay: delete it and create it again")
 
-// InPlace reports whether the lab was forked without a genesis export
-// (ForkInPlace or ForkRehearsal).
+// InPlace reports whether the lab was forked in place.
 func (c Config) InPlace() bool {
-	return c.Fork != nil && (c.Fork.Method == ForkInPlace || c.Fork.Method == ForkRehearsal)
+	return c.Fork != nil && c.Fork.Method == ForkInPlace
+}
+
+// Rehearsal reports whether the lab was created as an offline rehearsal fork.
+func (c Config) Rehearsal() bool {
+	return c.Fork != nil && c.Fork.Method == ForkRehearsal
+}
+
+// CanReplay reports whether the lab has a genesis its nodes can replay on reset.
+func (c Config) CanReplay() bool {
+	return !c.InPlace() && !c.Rehearsal()
 }
 
 // CheckInPlace says why a lab of this shape cannot be forked in place with
