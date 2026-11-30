@@ -43,10 +43,7 @@ func (c *Client) send(req Request) (Response, error) {
 		return Response{}, err
 	}
 	defer func() { _ = conn.Close() }()
-	wait := req.Timeout
-	if wait <= 0 {
-		wait = DefaultStopTimeout
-	}
+	wait := stopTimeout(req.Timeout)
 	_ = conn.SetDeadline(time.Now().Add(wait + killTimeout + 5*time.Second))
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return Response{}, err

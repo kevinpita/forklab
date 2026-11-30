@@ -297,10 +297,7 @@ func (s *supervisor) each(req Request) error {
 	if err != nil {
 		return err
 	}
-	timeout := req.Timeout
-	if timeout <= 0 {
-		timeout = DefaultStopTimeout
-	}
+	timeout := stopTimeout(req.Timeout)
 	// Size the memory share once for the whole batch before any goroutine
 	// attaches a new process and shrinks notRunning.
 	procs := 1

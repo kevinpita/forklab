@@ -64,6 +64,13 @@ type Response struct {
 
 const DefaultStopTimeout = 30 * time.Second
 
+func stopTimeout(d time.Duration) time.Duration {
+	if d <= 0 {
+		return DefaultStopTimeout
+	}
+	return d
+}
+
 func selectNodes(sel string, count int) ([]int, error) {
 	if sel == All {
 		all := make([]int, count)

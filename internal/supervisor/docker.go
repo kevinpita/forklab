@@ -473,7 +473,7 @@ exec "$0" "$@" >>"$FORKLAB_NODE_LOG" 2>&1`
 // runArgs is the docker run command line of spec's node in image.
 func runArgs(spec NodeSpec, rootless bool, image string) []string {
 	c := spec.Container
-	lab := filepath.Dir(spec.Home)
+	lab := labOf(spec)
 	program, programArgs, files := spec.Binary, spec.Args, []string{spec.Binary}
 	chain := spec.Binary
 	env := []string{"FORKLAB_NODE_HOME=" + spec.Home, "FORKLAB_NODE_LOG=" + spec.LogPath, "FORKLAB_KEYS=" + filepath.Join(lab, "keys")}
