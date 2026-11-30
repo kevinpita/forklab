@@ -6,18 +6,33 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
+var (
+	testdataMu    sync.Mutex
+	testdataCache = map[string][]byte{}
+)
+
 func testdata(t *testing.T, name string) []byte {
 	t.Helper()
+	testdataMu.Lock()
+	if data, ok := testdataCache[name]; ok {
+		testdataMu.Unlock()
+		return data
+	}
+	testdataMu.Unlock()
 	data, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {
 		t.Fatal(err)
 	}
+	testdataMu.Lock()
+	testdataCache[name] = data
+	testdataMu.Unlock()
 	return data
 }
 

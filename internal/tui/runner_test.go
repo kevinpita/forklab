@@ -13,88 +13,80 @@ import (
 	"time"
 )
 
-// TestFixture is a fake forklab. The runner tests re-exec the test binary
-// into it, so the real exec, pipe, and decode paths run against canned CLI
-// output captured from a live lab.
-func TestFixture(t *testing.T) {
-	if os.Getenv("FORKLAB_TUI_FIXTURE") == "" {
-		t.Skip("fixture process only")
+var fixtureExe string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "forklab-tui-fixture-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
-	args := os.Args[slices.Index(os.Args, "--")+1:]
-	args = slices.DeleteFunc(args, func(s string) bool { return s == "--progress=json" })
-	code := fixture(strings.Join(args, " "))
+	td, err := filepath.Abs("testdata")
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fixtureExe = filepath.Join(dir, "fake-forklab.sh")
+	script := fmt.Sprintf(`#!/bin/sh
+args=""
+for a in "$@"; do
+  [ "$a" = "--progress=json" ] && continue
+  if [ -z "$args" ]; then args="$a"; else args="$args $a"; fi
+done
+td=%q
+case "$args" in
+  "node list --json"|"node stop 0 --lab demo --json"|"node stop 0 --lab one --json"|"node start 1 --json"|"node list --lab one --json"|"node restart 0 --binary 2.0.0 --lab one --json")
+    cat "$td/node_list_stopped.json" ;;
+  "node stop 7 --json")
+    cat "$td/err_node.json"; exit 1 ;;
+  "exec --json -- bogus")
+    cat "$td/exec_fail.json"; exit 1 ;;
+  "crash --json")
+    printf 'panic: boom\n' >&2; exit 2 ;;
+  "status -w --json")
+    cat "$td/status_w.ndjson"
+    printf '{"error":{"code":"error","message":"rpc status: connection refused"}}\n' ;;
+  "profile list --json")
+    cat "$td/profile_list.json" ;;
+  "profile show lsimd --json")
+    cat "$td/profile_show.json" ;;
+  "lab list --json")
+    cat "$td/lab_list.json" ;;
+  "lab show demo --json")
+    cat "$td/lab_show.json" ;;
+  "lab show one --json")
+    printf '{"ok":true,"data":{"name":"one","running":false,"profile":{"name":"p","binaries":{"1.0.0":{"path":"/a"},"2.0.0":{"path":"/b"}}},"nodes":[{"index":0,"name":"node0","version":"1.0.0"},{"index":1,"name":"node1","version":"1.0.0"}]}}\n' ;;
+  "account list --lab one --json")
+    printf '{"ok":true,"data":[{"name":"alice","address":"cosmos1alice","balances":[{"denom":"axrp","amount":"5000"}]},{"name":"test1","address":"cosmos1test1","balances":[]}]}\n' ;;
+  "account send alice test1 1000axrp --lab one --json")
+    printf '{"ok":true,"data":{}}\n' ;;
+  "account list --json")
+    cat "$td/account_list.json" ;;
+  "gov list --json")
+    cat "$td/gov_list.json" ;;
+  "lab create devnet --profile lsimd --version 0.53.8 --validators 2 --json")
+    printf '{"ok":true,"data":{"name":"devnet"}}\n' ;;
+  "lab create taken --profile lsimd --version 0.53.8 --validators 2 --json")
+    printf '{"ok":false,"error":{"code":"error","message":"lab taken already exists"}}\n'; exit 1 ;;
+  "node logs 0 -f --tail 500 --json")
+    cat "$td/node_logs.ndjson"; exec sleep 60 ;;
+  *)
+    printf '{"ok":false,"error":{"code":"usage","message":"fixture has no \"%%s\""}}\n' "$args"; exit 2 ;;
+esac
+`, td)
+	if err := os.WriteFile(fixtureExe, []byte(script), 0o755); err != nil {
+		_ = os.RemoveAll(dir)
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
 	os.Exit(code)
 }
 
-func fixture(argv string) int {
-	file := func(name string) {
-		data, err := os.ReadFile(filepath.Join("testdata", name))
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(9)
-		}
-		_, _ = os.Stdout.Write(data)
-	}
-	switch argv {
-	case "node list --json":
-		file("node_list_stopped.json")
-	case "node stop 0 --lab demo --json", "node stop 0 --lab one --json", "node start 1 --json":
-		file("node_list_stopped.json")
-	case "node stop 7 --json":
-		file("err_node.json")
-		return 1
-	case "exec --json -- bogus":
-		file("exec_fail.json")
-		return 1
-	case "crash --json":
-		fmt.Fprintln(os.Stderr, "panic: boom")
-		return 2
-	case "status -w --json":
-		file("status_w.ndjson")
-		fmt.Println(`{"error":{"code":"error","message":"rpc status: connection refused"}}`)
-	case "profile list --json":
-		file("profile_list.json")
-	case "profile show lsimd --json":
-		file("profile_show.json")
-	case "lab list --json":
-		file("lab_list.json")
-	case "lab show demo --json":
-		file("lab_show.json")
-	case "lab show one --json":
-		fmt.Println(`{"ok":true,"data":{"name":"one","running":false,"profile":{"name":"p","binaries":{"1.0.0":{"path":"/a"},"2.0.0":{"path":"/b"}}},"nodes":[{"index":0,"name":"node0","version":"1.0.0"},{"index":1,"name":"node1","version":"1.0.0"}]}}`)
-	case "node list --lab one --json":
-		file("node_list_stopped.json")
-	case "node restart 0 --binary 2.0.0 --lab one --json":
-		file("node_list_stopped.json")
-	case "account list --lab one --json":
-		fmt.Println(`{"ok":true,"data":[{"name":"alice","address":"cosmos1alice","balances":[{"denom":"axrp","amount":"5000"}]},{"name":"test1","address":"cosmos1test1","balances":[]}]}`)
-	case "account send alice test1 1000axrp --lab one --json":
-		fmt.Println(`{"ok":true,"data":{}}`)
-	case "account list --json":
-		file("account_list.json")
-	case "gov list --json":
-		file("gov_list.json")
-	case "lab create devnet --profile lsimd --version 0.53.8 --validators 2 --json":
-		fmt.Println(`{"ok":true,"data":{"name":"devnet"}}`)
-	case "lab create taken --profile lsimd --version 0.53.8 --validators 2 --json":
-		fmt.Println(`{"ok":false,"error":{"code":"error","message":"lab taken already exists"}}`)
-		return 1
-	case "node logs 0 -f --tail 500 --json":
-		file("node_logs.ndjson")
-		time.Sleep(time.Minute)
-	default:
-		fmt.Printf(`{"ok":false,"error":{"code":"usage","message":"fixture has no %q"}}`+"\n", argv)
-		return 2
-	}
-	return 0
-}
-
 func fixtureRunner() Runner {
-	return Runner{
-		Exe:    os.Args[0],
-		Prefix: []string{"-test.run=^TestFixture$", "--"},
-		Env:    append(os.Environ(), "FORKLAB_TUI_FIXTURE=1"),
-	}
+	return Runner{Exe: fixtureExe}
 }
 
 func TestRunDecodesEnvelopes(t *testing.T) {

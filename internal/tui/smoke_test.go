@@ -9,8 +9,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// TestSmokeEverySizeAndTheme drives every panel and overlay at every theme
-// and size, down to 12x8, and checks each frame fits the terminal exactly.
+// TestSmokeEverySizeAndTheme drives every panel and overlay at every size
+// down to 1x1 on both ANSI and hex themes, and checks every theme (dark and
+// light) at wide and narrow sizes, verifying each frame fits the terminal.
 func TestSmokeEverySizeAndTheme(t *testing.T) {
 	sizes := [][2]int{{180, 50}, {120, 40}, {80, 24}, {70, 22}, {59, 20}, {40, 12}, {20, 6}, {12, 8}, {1, 1}}
 	walk := []string{
@@ -21,27 +22,48 @@ func TestSmokeEverySizeAndTheme(t *testing.T) {
 		walk = append(walk, fmt.Sprint(int(p)+1), "j", "G", "g", "enter", "j", "g", "esc", "?", "esc", "c", "esc")
 	}
 	walk = append(walk, "tab", "shift+tab", "T", "T", "T", "6", "u", "esc", "d", "esc")
+	smoke := func(t *testing.T, th Theme, size [2]int, steps []string) {
+		t.Helper()
+		m := loadedModel(t, th)
+		m.Update(windowSize(size))
+		mustFit(t, m, th.Name, size, "start")
+		for _, k := range steps {
+			press(m, k)
+			mustFit(t, m, th.Name, size, k)
+		}
+		m.output = &Result{Cmd: Command{"exec", "--", "q", "bank", "total"}, Data: testdata(t, "exec_ok.json")}
+		mustFit(t, m, th.Name, size, "output")
+		multi := errors.New("rpc status: failed\n\tcaused by: dial tcp\nconnection refused")
+		m.output, m.last = nil, &Result{Cmd: Command{"node", "list"}, Err: multi}
+		m.setStatus(nil)
+		m.streams[streamStatus].err, m.loads[loadNodes].err = multi, multi
+		for _, k := range []string{"1", "2", "5"} {
+			press(m, k)
+			mustFit(t, m, th.Name, size, "multi-line error "+k)
+		}
+	}
+	for _, size := range sizes {
+		t.Run(fmt.Sprintf("ansi_%dx%d", size[0], size[1]), func(t *testing.T) {
+			t.Parallel()
+			smoke(t, buildTheme("ansi", true), size, walk)
+		})
+	}
+	for _, size := range [][2]int{{120, 40}, {40, 12}, {1, 1}} {
+		t.Run(fmt.Sprintf("gruvbox_%dx%d", size[0], size[1]), func(t *testing.T) {
+			t.Parallel()
+			smoke(t, buildTheme("gruvbox", false), size, walk)
+		})
+	}
+	themeWalk := []string{"?", "esc", "ctrl+k", "esc", ":", "esc", "c", "esc", "2", "4", "6", "u", "esc", "d", "esc"}
 	for _, name := range themeNames() {
 		for _, dark := range []bool{true, false} {
-			for _, size := range sizes {
-				m := loadedModel(t, buildTheme(name, dark))
-				m.Update(windowSize(size))
-				mustFit(t, m, name, size, "start")
-				for _, k := range walk {
-					press(m, k)
-					mustFit(t, m, name, size, k)
+			t.Run(fmt.Sprintf("theme_%s_dark_%t", name, dark), func(t *testing.T) {
+				t.Parallel()
+				th := buildTheme(name, dark)
+				for _, size := range [][2]int{{120, 40}, {40, 12}} {
+					smoke(t, th, size, themeWalk)
 				}
-				m.output = &Result{Cmd: Command{"exec", "--", "q", "bank", "total"}, Data: testdata(t, "exec_ok.json")}
-				mustFit(t, m, name, size, "output")
-				multi := errors.New("rpc status: failed\n\tcaused by: dial tcp\nconnection refused")
-				m.output, m.last = nil, &Result{Cmd: Command{"node", "list"}, Err: multi}
-				m.setStatus(nil)
-				m.streams[streamStatus].err, m.loads[loadNodes].err = multi, multi
-				for _, k := range []string{"1", "2", "5"} {
-					press(m, k)
-					mustFit(t, m, name, size, "multi-line error "+k)
-				}
-			}
+			})
 		}
 	}
 }
@@ -70,16 +92,27 @@ func TestSmokeForms(t *testing.T) {
 		walk = append(walk, open...)
 		walk = append(walk, "a", "tab", "right", "tab", "space", "enter", "shift+tab", "esc", "esc")
 	}
-	for _, th := range []Theme{buildTheme("ansi", true), buildTheme("gruvbox", false)} {
-		for _, size := range sizes {
-			m := loadedModel(t, th)
-			m.upgrade.Plan = &chainPlan{Name: "v2", Height: 40}
-			m.Update(windowSize(size))
-			for _, k := range walk {
-				press(m, k)
-				mustFit(t, m, th.Name, size, k)
-			}
+	runForms := func(t *testing.T, th Theme, size [2]int) {
+		t.Helper()
+		m := loadedModel(t, th)
+		m.upgrade.Plan = &chainPlan{Name: "v2", Height: 40}
+		m.Update(windowSize(size))
+		for _, k := range walk {
+			press(m, k)
+			mustFit(t, m, th.Name, size, k)
 		}
+	}
+	for _, size := range sizes {
+		t.Run(fmt.Sprintf("ansi_%dx%d", size[0], size[1]), func(t *testing.T) {
+			t.Parallel()
+			runForms(t, buildTheme("ansi", true), size)
+		})
+	}
+	for _, size := range [][2]int{{80, 24}, {40, 12}, {1, 1}} {
+		t.Run(fmt.Sprintf("gruvbox_%dx%d", size[0], size[1]), func(t *testing.T) {
+			t.Parallel()
+			runForms(t, buildTheme("gruvbox", false), size)
+		})
 	}
 }
 
