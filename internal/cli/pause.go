@@ -39,8 +39,7 @@ func newLabPauseCmd(a *app) *cobra.Command {
 		}
 		ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 		defer cancel()
-		r := runbookRuntime{env: e}
-		c, err := r.controller(ctx)
+		c, err := e.controller(ctx)
 		if err != nil {
 			return err
 		}
@@ -69,7 +68,11 @@ func newLabResumeCmd(a *app) *cobra.Command {
 		}
 		ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 		defer cancel()
-		if err := (runbookRuntime{env: e}).Resume(ctx); err != nil {
+		c, err := e.controller(ctx)
+		if err != nil {
+			return err
+		}
+		if err := c.Resume(ctx); err != nil {
 			return err
 		}
 		return a.print(cmd, pauseView{Phase: "resumed"})

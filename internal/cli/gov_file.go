@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -80,40 +81,25 @@ func newGovWriteCmd(a *app) *cobra.Command {
 	return cmd
 }
 
-func newGovFileCmd(a *app, ref *string, clone bool) *cobra.Command {
-	var force bool
-	use, short := "export <id> <file.json>", "Save a proposal record with its tally"
-	count := 2
-	if clone {
-		use, short, count = "draft <id>", "Clone a proposal as an editable submission document", 1
+func openProposalCLI(ctx context.Context, ref, rawID string) (chain.CLI, uint64, error) {
+	id, err := proposalID(rawID)
+	if err != nil {
+		return chain.CLI{}, 0, err
 	}
-	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(count), RunE: func(cmd *cobra.Command, args []string) error {
-		id, err := proposalID(args[0])
+	e, err := openLab(ref)
+	if err != nil {
+		return chain.CLI{}, 0, err
+	}
+	c, _, err := e.liveCLI(ctx)
+	return c, id, err
+}
+
+func newGovExportCmd(a *app, ref *string) *cobra.Command {
+	var force bool
+	cmd := &cobra.Command{Use: "export <id> <file.json>", Short: "Save a proposal record with its tally", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
+		c, id, err := openProposalCLI(cmd.Context(), *ref, args[0])
 		if err != nil {
 			return err
-		}
-		e, err := openLab(*ref)
-		if err != nil {
-			return err
-		}
-		c, _, err := e.liveCLI(cmd.Context())
-		if err != nil {
-			return err
-		}
-		if clone {
-			p, err := c.Proposal(cmd.Context(), id)
-			if err != nil {
-				return err
-			}
-			deposit, err := minDeposit(cmd.Context(), c, p.Expedited)
-			if err != nil {
-				return err
-			}
-			d, err := p.Draft(deposit)
-			if err != nil {
-				return err
-			}
-			return a.print(cmd, proposalDocument{d})
 		}
 		v, err := fetchProposalView(cmd.Context(), c, id)
 		if err != nil {
@@ -124,8 +110,28 @@ func newGovFileCmd(a *app, ref *string, clone bool) *cobra.Command {
 		}
 		return a.print(cmd, proposalSaved{args[1]})
 	}}
-	if !clone {
-		cmd.Flags().BoolVar(&force, "force", false, "replace an existing file atomically")
-	}
+	cmd.Flags().BoolVar(&force, "force", false, "replace an existing file atomically")
 	return cmd
+}
+
+func newGovDraftCmd(a *app, ref *string) *cobra.Command {
+	return &cobra.Command{Use: "draft <id>", Short: "Clone a proposal as an editable submission document", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		c, id, err := openProposalCLI(cmd.Context(), *ref, args[0])
+		if err != nil {
+			return err
+		}
+		p, err := c.Proposal(cmd.Context(), id)
+		if err != nil {
+			return err
+		}
+		deposit, err := minDeposit(cmd.Context(), c, p.Expedited)
+		if err != nil {
+			return err
+		}
+		d, err := p.Draft(deposit)
+		if err != nil {
+			return err
+		}
+		return a.print(cmd, proposalDocument{d})
+	}}
 }

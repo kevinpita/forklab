@@ -13,6 +13,7 @@ import (
 
 	"github.com/kevinpita/forklab/internal/chain"
 	"github.com/kevinpita/forklab/internal/cli/output"
+	"github.com/kevinpita/forklab/internal/control"
 	"github.com/kevinpita/forklab/internal/lab"
 	"github.com/kevinpita/forklab/internal/profile"
 	"github.com/kevinpita/forklab/internal/supervisor"
@@ -143,6 +144,11 @@ func (e labEnv) cli(i int) chain.CLI {
 		KeyringDir: lab.KeysDir(e.dir),
 		GasPrices:  e.profile.GasPrices.String(),
 	}
+}
+
+func (e labEnv) controller(ctx context.Context) (control.Controller, error) {
+	sup, err := ensureSupervisor(ctx, e.dir)
+	return control.Controller{Dir: e.dir, Supervisor: sup, Clients: e.clients}, err
 }
 
 func (e labEnv) liveCLI(ctx context.Context) (chain.CLI, *chain.Client, error) {

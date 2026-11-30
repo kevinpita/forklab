@@ -93,13 +93,8 @@ func (r runbookRuntime) Store(ctx context.Context, request chain.StoreRequest) (
 	return r.env.clients[i].Store(ctx, request)
 }
 
-func (r runbookRuntime) controller(ctx context.Context) (control.Controller, error) {
-	sup, err := ensureSupervisor(ctx, r.env.dir)
-	return control.Controller{Dir: r.env.dir, Supervisor: sup, Clients: r.env.clients}, err
-}
-
 func (r runbookRuntime) Pause(ctx context.Context, h int64) (any, error) {
-	c, err := r.controller(ctx)
+	c, err := r.env.controller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +125,7 @@ func (r runbookRuntime) WaitResumed(ctx context.Context) error {
 }
 
 func (r runbookRuntime) Resume(ctx context.Context) error {
-	c, err := r.controller(ctx)
+	c, err := r.env.controller(ctx)
 	if err != nil {
 		return err
 	}

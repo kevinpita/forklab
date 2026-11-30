@@ -25,7 +25,7 @@ func newGovCmd(a *app) *cobra.Command {
 		Short: "Submit, vote on, and inspect governance proposals",
 	}
 	labRefFlag(cmd, &ref)
-	cmd.AddCommand(newGovSubmitCmd(a, &ref), newGovVoteCmd(a, &ref), newGovListCmd(a, &ref), newGovShowCmd(a, &ref), newGovFileCmd(a, &ref, false), newGovFileCmd(a, &ref, true), newGovWriteCmd(a))
+	cmd.AddCommand(newGovSubmitCmd(a, &ref), newGovVoteCmd(a, &ref), newGovListCmd(a, &ref), newGovShowCmd(a, &ref), newGovExportCmd(a, &ref), newGovDraftCmd(a, &ref), newGovWriteCmd(a))
 	return cmd
 }
 
