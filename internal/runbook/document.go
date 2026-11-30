@@ -221,10 +221,10 @@ func (d Document) Validate() error {
 		}
 		if s.Store != nil {
 			request := *s.Store
-			if strings.Contains(request.Name, "{{") {
+			if templated(request.Name) {
 				request.Name = "store"
 			}
-			if strings.Contains(request.KeyHex, "{{") {
+			if templated(request.KeyHex) {
 				request.KeyHex = "00"
 			}
 			if err := request.Validate(); err != nil {

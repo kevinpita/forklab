@@ -261,13 +261,7 @@ func (r Runner) execute(ctx context.Context, s Step, v map[string]any) (string, 
 		return "resume", nil, r.Runtime.Resume(ctx)
 	case s.Store != nil:
 		request := *s.Store
-		var err error
-		request.Name, err = render(request.Name, v)
-		if err != nil {
-			return "store", nil, err
-		}
-		request.KeyHex, err = render(request.KeyHex, v)
-		if err != nil {
+		if err := renderInto(v, &request.Name, &request.KeyHex); err != nil {
 			return "store", nil, err
 		}
 		out, err := r.Runtime.Store(ctx, request)
