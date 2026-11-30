@@ -74,13 +74,17 @@ func (c *checker) template(path, v string) Template {
 
 // templateWith allows the variables in extra besides the profile ones.
 func (c *checker) templateWith(path, v string, extra []string) Template {
+	c.checkVars(path, v, varRe, extra)
+	return Template(v)
+}
+
+func (c *checker) checkVars(path, v string, re *regexp.Regexp, extra []string) {
 	known := append(slices.Clone(templateVars), extra...)
-	for _, m := range varRe.FindAllStringSubmatch(v, -1) {
+	for _, m := range re.FindAllStringSubmatch(v, -1) {
 		if !slices.Contains(known, m[1]) {
 			c.fail(path, "unknown template variable {%s}; known: {%s}", m[1], strings.Join(known, "} {"))
 		}
 	}
-	return Template(v)
 }
 
 // inPlace checks the in_place section. The add_validator message must be
@@ -100,12 +104,7 @@ func (c *checker) inPlace(d *InPlaceDocument) *InPlace {
 		return p
 	}
 	p.AddValidator = Template(d.AddValidator)
-	known := append(slices.Clone(templateVars), InPlaceValidatorVars...)
-	for _, m := range jsonVarRe.FindAllStringSubmatch(d.AddValidator, -1) {
-		if !slices.Contains(known, m[1]) {
-			c.fail("in_place.add_validator", "unknown template variable {%s}; known: {%s}", m[1], strings.Join(known, "} {"))
-		}
-	}
+	c.checkVars("in_place.add_validator", d.AddValidator, jsonVarRe, InPlaceValidatorVars)
 	sample := jsonVarRe.ReplaceAllStringFunc(d.AddValidator, func(v string) string {
 		if v == "{consensus_pubkey}" {
 			return "{}"
