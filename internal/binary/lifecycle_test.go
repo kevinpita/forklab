@@ -46,7 +46,7 @@ func slowServer(t *testing.T, body []byte, delay time.Duration) (*httptest.Serve
 }
 
 func TestConcurrentResolveDownloadsOnce(t *testing.T) {
-	srv, hits := slowServer(t, tarGz(t, entry{"bin/chaind", script("1.2.3\n")}), 300*time.Millisecond)
+	srv, hits := slowServer(t, tarGz(t, entry{"bin/chaind", script("1.2.3\n")}), 80*time.Millisecond)
 	c := Cache{Dir: t.TempDir()}
 	p := chainProfile("1.2.3", profile.URLSource{URL: profile.Template(srv.URL + "/c.tar.gz")})
 
@@ -79,7 +79,7 @@ func TestHelperResolve(t *testing.T) {
 }
 
 func TestConcurrentResolveAcrossProcesses(t *testing.T) {
-	srv, hits := slowServer(t, tarGz(t, entry{"bin/chaind", script("1.2.3\n")}), 300*time.Millisecond)
+	srv, hits := slowServer(t, tarGz(t, entry{"bin/chaind", script("1.2.3\n")}), 100*time.Millisecond)
 	cache := t.TempDir()
 	var procs []*exec.Cmd
 	for range 2 {

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,19 +71,48 @@ func TestShellHelpersPreserveArguments(t *testing.T) {
 				{`flogs demo 0 --tail 20`, "<node>\n<logs>\n<--lab=demo>\n<0>\n<--tail>\n<20>\n"},
 				{`flogs demo 1 -f '' '*'`, "<node>\n<logs>\n<--lab=demo>\n<1>\n<-f>\n<>\n<*>\n"},
 			}
-			for _, tt := range tests {
-				cmd := exec.Command(runtime, "-c", "source "+init+"\n"+tt.call)
-				cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-				out, err := cmd.CombinedOutput()
-				if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 7 || string(out) != tt.want {
-					t.Errorf("%s: %v stdout %q; want exit 7 stdout %q", tt.call, err, out, tt.want)
+			badCalls := []string{"flab", "flab ''", "flogs demo", "flogs '' 0", "flogs demo ''"}
+			// Run all calls inside one shell invocation so zsh compinit pays its startup cost once.
+			var body strings.Builder
+			body.WriteString("source " + init + "\n")
+			statusVar := "$?"
+			if sh == fish {
+				statusVar = "$status"
+			}
+			for i, tt := range tests {
+				fmt.Fprintf(&body, "printf '===CASE %d===\\n'\n%s\nprintf \"===EXIT %d %s===\\n\"\n", i, tt.call, i, statusVar)
+			}
+			for i, call := range badCalls {
+				fmt.Fprintf(&body, "printf '===BAD %d===\\n'\n%s 2>&1\nprintf \"===BADEXIT %d %s===\\n\"\n", i, call, i, statusVar)
+			}
+			cmd := exec.Command(runtime, "-c", body.String())
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			outBytes, _ := cmd.CombinedOutput()
+			out := string(outBytes)
+			for i, tt := range tests {
+				startMark := fmt.Sprintf("===CASE %d===\n", i)
+				endMark := fmt.Sprintf("===EXIT %d 7===\n", i)
+				s := strings.Index(out, startMark)
+				e := strings.Index(out, endMark)
+				if s < 0 || e < s {
+					t.Errorf("%s: missing expected exit 7 in output:\n%s", tt.call, out)
+					continue
+				}
+				if got := out[s+len(startMark) : e]; got != tt.want {
+					t.Errorf("%s: stdout %q; want %q", tt.call, got, tt.want)
 				}
 			}
-			for _, call := range []string{"flab", "flab ''", "flogs demo", "flogs '' 0", "flogs demo ''"} {
-				cmd := exec.Command(runtime, "-c", "source "+init+"\n"+call)
-				out, err := cmd.CombinedOutput()
-				if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 2 || !strings.HasPrefix(string(out), "usage:") {
-					t.Errorf("%s: %v stdout %q", call, err, out)
+			for i, call := range badCalls {
+				startMark := fmt.Sprintf("===BAD %d===\n", i)
+				endMark := fmt.Sprintf("===BADEXIT %d 2===\n", i)
+				s := strings.Index(out, startMark)
+				e := strings.Index(out, endMark)
+				if s < 0 || e < s {
+					t.Errorf("%s: missing expected exit 2 in output:\n%s", call, out)
+					continue
+				}
+				if got := out[s+len(startMark) : e]; !strings.HasPrefix(got, "usage:") {
+					t.Errorf("%s: stdout %q; want usage prefix", call, got)
 				}
 			}
 		})

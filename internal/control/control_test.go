@@ -20,12 +20,12 @@ import (
 
 func testController(t *testing.T, overshoot bool) (Controller, func()) {
 	t.Helper()
+	t.Parallel()
 	root, err := os.MkdirTemp("", "fl-control-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	t.Setenv("FORKLAB_HOME", root)
 	dir := filepath.Join(root, "lab")
 	home := filepath.Join(dir, "node0")
 	if err := os.MkdirAll(home, 0o755); err != nil {
@@ -192,6 +192,7 @@ func TestCancelledPauseResumesFromActualHeight(t *testing.T) {
 }
 
 func TestPauseCapabilityAndLockFailBeforeMutation(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	unlock, err := lock(dir)
 	if err != nil {

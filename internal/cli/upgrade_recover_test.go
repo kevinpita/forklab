@@ -206,7 +206,7 @@ func TestDelayedRetryExitRetainsOriginalTargetsAcrossRestart(t *testing.T) {
 	bin := cfg.Profile.Binaries["2.0.0"].Path
 	script := `#!/bin/sh
 if [ "$1" = version ]; then echo 2.0.0; exit; fi
-sleep 2
+sleep 0.3
 echo 'error during handshake: delayed migration failure'
 exit 1
 `

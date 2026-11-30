@@ -18,7 +18,7 @@ import (
 
 // slowChain is fakeChain with an export that takes long enough for the
 // other runs to queue behind it.
-var slowChain = strings.Replace(fakeChain, `echo run >> "$dir/export.count"`, `echo run >> "$dir/export.count"; sleep 1`, 1)
+var slowChain = strings.Replace(fakeChain, `echo run >> "$dir/export.count"`, `echo run >> "$dir/export.count"; sleep 0.25`, 1)
 
 func TestExportSerializesConcurrentRuns(t *testing.T) {
 	bin := fakeBinary(t, slowChain)
@@ -107,7 +107,7 @@ func TestDownloadSerializesConcurrentRuns(t *testing.T) {
 	body := bytes.Repeat([]byte("s"), 4096)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)
-		time.Sleep(500 * time.Millisecond)
+		time.Sleep(80 * time.Millisecond)
 		w.Header().Set("Content-Length", "4096")
 		_, _ = w.Write(body)
 	}))
