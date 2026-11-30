@@ -7,57 +7,37 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"os"
-	"os/signal"
+	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"sync/atomic"
-	"syscall"
 	"testing"
+	"time"
 
 	"github.com/kevinpita/forklab/internal/profile"
 	"github.com/kevinpita/forklab/internal/supervisor"
 )
 
-// TestMain lets the fake chain binary become a node: fakeForkChain execs
-// this test binary for the in-place command.
-func TestMain(m *testing.M) {
-	if os.Getenv("FORKLAB_FAKE_NODE") != "" {
-		os.Exit(fakeNode(os.Args[1]))
-	}
-	os.Exit(m.Run())
-}
+var fakeInPlaceNodeBin string
 
-// fakeNode serves /status on the node home's RPC port, one block higher on
-// every request, until SIGTERM. FAKE_NETWORK is the chain ID it reports.
-func fakeNode(home string) int {
-	data, err := os.ReadFile(filepath.Join(home, "config", "config.toml"))
+func TestMain(m *testing.M) {
+	inPlacePollInterval = 20 * time.Millisecond
+	binDir, err := os.MkdirTemp("", "forklab-lab-fakenode-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		return 1
+		os.Exit(1)
 	}
-	_, raw, _ := parseTOML(data).find("rpc.laddr")
-	addr, _ := strconv.Unquote(raw)
-	ln, err := net.Listen("tcp", strings.TrimPrefix(addr, "tcp://"))
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+	fakeInPlaceNodeBin = filepath.Join(binDir, "fakenode")
+	build := exec.Command("go", "build", "-o", fakeInPlaceNodeBin, "./testdata/fakenode")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		_ = os.RemoveAll(binDir)
+		fmt.Fprintf(os.Stderr, "build fakenode: %v\n%s\n", err, out)
+		os.Exit(1)
 	}
-	var height atomic.Int64
-	height.Store(100)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/status", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","result":{"node_info":{"id":"n","network":%q,"moniker":"node0"},"sync_info":{"latest_block_height":"%d","latest_block_time":"2026-01-01T00:00:00Z","earliest_block_height":"1","catching_up":false},"validator_info":{"address":"AA","voting_power":"1"}}}`,
-			os.Getenv("FAKE_NETWORK"), height.Add(1))
-	})
-	go func() { _ = http.Serve(ln, mux) }()
-	term := make(chan os.Signal, 1)
-	signal.Notify(term, syscall.SIGTERM)
-	<-term
-	_ = os.WriteFile(filepath.Join(home, "stopped"), nil, 0o644)
-	return 0
+	code := m.Run()
+	_ = os.RemoveAll(binDir)
+	os.Exit(code)
 }
 
 // inPlaceBuilder prepares a one-validator build that forks in place with
@@ -70,13 +50,9 @@ func inPlaceBuilder(t *testing.T, network string, extract func(home string) erro
 	if err := os.WriteFile(bin, []byte(fakeForkChain), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	testdata, _ := filepath.Abs("testdata/simd")
 	t.Setenv("FAKE_TESTDATA", testdata)
-	t.Setenv("FAKE_NODE", self)
+	t.Setenv("FAKE_NODE", fakeInPlaceNodeBin)
 	t.Setenv("FAKE_NETWORK", network)
 	t.Setenv("PUBKEY_node0", nodePubKey("node0"))
 	partial := filepath.Join(dir, "fork.partial")

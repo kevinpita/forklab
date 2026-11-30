@@ -261,6 +261,9 @@ func (b *builder) startInPlace(args []string, secret string) (*inPlaceNode, erro
 // committed waits until the node has committed a block after the first
 // height it reports: the command's changes to the state are on disk only
 // from that commit on. It returns the node's status then.
+// inPlacePollInterval is how often committed polls the node's RPC for blocks.
+var inPlacePollInterval = 500 * time.Millisecond
+
 func (n *inPlaceNode) committed(ctx context.Context, rpc *chain.Client) (chain.Status, error) {
 	first := int64(0)
 	for {
@@ -276,7 +279,7 @@ func (n *inPlaceNode) committed(ctx context.Context, rpc *chain.Client) (chain.S
 			return chain.Status{}, n.failure()
 		case <-ctx.Done():
 			return chain.Status{}, ctx.Err()
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(inPlacePollInterval):
 		}
 	}
 }
