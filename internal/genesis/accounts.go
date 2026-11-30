@@ -70,18 +70,18 @@ func (a *accountView) identity() (address string, number *big.Int, err error) {
 // genesis files. An address that already has an account or balance is an
 // error.
 func AddAccounts(g *Genesis, accounts []Account) error {
-	_, err := addAccounts(g, accounts, nil, nil)
+	_, err := patchAuthAndBank(g, accounts, nil, nil)
 	return err
 }
 
 // bondedPoolName is the module account that holds the bonded tokens.
 const bondedPoolName = "bonded_tokens_pool"
 
-// addAccounts is AddAccounts plus what the takeover needs from the same
+// patchAuthAndBank is AddAccounts plus what the takeover needs from the same
 // passes over auth and bank, which on a mainnet export hold millions of
 // entries: which of lookFor already have an account, and the pool boost
 // added to the bonded pool balance and the supply.
-func addAccounts(g *Genesis, accounts []Account, lookFor []string, poolBoost *Coin) (map[string]bool, error) {
+func patchAuthAndBank(g *Genesis, accounts []Account, lookFor []string, poolBoost *Coin) (map[string]bool, error) {
 	found := map[string]bool{}
 	if len(accounts) == 0 && poolBoost == nil && len(lookFor) == 0 {
 		return found, nil
@@ -207,7 +207,7 @@ func addAccounts(g *Genesis, accounts []Account, lookFor []string, poolBoost *Co
 				return nil, fmt.Errorf("bank balance %s: %w", pool, err)
 			}
 			b.Coins[j].Amount = new(big.Int).Add(cur, poolBoost.Amount).String()
-			if balances[i], err = edit(raw, func(o obj) error { return o.set("coins", b.Coins) }); err != nil {
+			if balances[i], err = edit(raw, func(o jsonObject) error { return o.set("coins", b.Coins) }); err != nil {
 				return nil, err
 			}
 			boosted = true
@@ -254,7 +254,7 @@ func sortCoinsByDenom(coins []coinJSON) {
 	slices.SortFunc(coins, func(a, b coinJSON) int { return strings.Compare(a.Denom, b.Denom) })
 }
 
-func bankSupply(bank obj) ([]coinJSON, error) {
+func bankSupply(bank jsonObject) ([]coinJSON, error) {
 	var supply []coinJSON
 	if raw, ok := bank["supply"]; ok {
 		if err := json.Unmarshal(raw, &supply); err != nil {
@@ -267,7 +267,7 @@ func bankSupply(bank obj) ([]coinJSON, error) {
 // addSupply adds coins to bank.supply, creating denoms that do not exist yet.
 // An empty supply stays empty: the bank module then computes it from the
 // balances, while a partial one makes it panic.
-func addSupply(bank obj, coins []Coin) error {
+func addSupply(bank jsonObject, coins []Coin) error {
 	if len(coins) == 0 {
 		return nil
 	}

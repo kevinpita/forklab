@@ -38,7 +38,7 @@ func GovPatch(g *Genesis, p GovParams) error {
 		return err
 	}
 	if raw, ok := gov["params"]; ok {
-		gov["params"], err = edit(raw, func(o obj) error {
+		gov["params"], err = edit(raw, func(o jsonObject) error {
 			errs := []error{
 				o.set("voting_period", durationJSON(p.VotingPeriod)),
 				o.set("max_deposit_period", durationJSON(p.VotingPeriod)),
@@ -74,7 +74,7 @@ func GovPatch(g *Genesis, p GovParams) error {
 		if !ok {
 			return fmt.Errorf("gov: no params object and no %s (unknown gov genesis layout)", section.key)
 		}
-		gov[section.key], err = edit(raw, func(o obj) error {
+		gov[section.key], err = edit(raw, func(o jsonObject) error {
 			var errs []error
 			for k, v := range section.fields {
 				errs = append(errs, o.set(k, v))

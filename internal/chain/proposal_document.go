@@ -28,11 +28,11 @@ func CanonicalMessage(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, fmt.Errorf("legacy message needs an object value")
 	}
 	value["@type"], _ = json.Marshal(typ)
-	return normalizeLegacyValues(value)
+	return normalizeLegacyObject(value)
 }
 
-func (p Proposal) Draft(deposit string) (ProposalFile, error) {
-	d := ProposalFile{Title: p.Title, Summary: p.Summary, Metadata: p.Metadata, Deposit: deposit, Expedited: p.Expedited, Messages: []any{}}
+func (p Proposal) Draft(deposit string) (ProposalDocument, error) {
+	d := ProposalDocument{Title: p.Title, Summary: p.Summary, Metadata: p.Metadata, Deposit: deposit, Expedited: p.Expedited, Messages: []any{}}
 	for _, raw := range p.MessagePayloads {
 		msg, err := CanonicalMessage(raw)
 		if err != nil {
@@ -46,8 +46,8 @@ func (p Proposal) Draft(deposit string) (ProposalFile, error) {
 	return d, nil
 }
 
-func ParseProposalDocument(data []byte) (ProposalFile, error) {
-	var d ProposalFile
+func ParseProposalDocument(data []byte) (ProposalDocument, error) {
+	var d ProposalDocument
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	dec.DisallowUnknownFields()
@@ -84,7 +84,7 @@ func ParseProposalDocument(data []byte) (ProposalFile, error) {
 	return d, nil
 }
 
-func normalizeLegacyValues(fields map[string]json.RawMessage) (json.RawMessage, error) {
+func normalizeLegacyObject(fields map[string]json.RawMessage) (json.RawMessage, error) {
 	for key, raw := range fields {
 		normalized, err := normalizeLegacyValue(raw)
 		if err != nil {
@@ -112,7 +112,7 @@ func normalizeLegacyValue(raw json.RawMessage) (json.RawMessage, error) {
 				return CanonicalMessage(raw)
 			}
 		}
-		return normalizeLegacyValues(object)
+		return normalizeLegacyObject(object)
 	}
 	var array []json.RawMessage
 	if json.Unmarshal(raw, &array) == nil && array != nil {

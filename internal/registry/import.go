@@ -74,12 +74,11 @@ type Mapping struct {
 	vars     profile.Vars
 	// mapped has the value of every field as mapped, by path. Doc shares
 	// its maps with the copies the caller edits, so it cannot tell later.
-	mapped  map[string]string
-	origins map[string]origin
-	todo    []Todo
-	// names maps a profile version to the registry's upgrade plan name.
-	names   map[string]string
-	skipped []string
+	mapped       map[string]string
+	origins      map[string]origin
+	todo         []Todo
+	upgradeNames map[string]string
+	skipped      []string
 }
 
 type origin struct {
@@ -87,9 +86,9 @@ type origin struct {
 	note   string
 }
 
-// upgradeNames are the templates tried against the registry's plan names.
+// upgradeNameTemplates are tried against the registry's plan names.
 // The first is the default when none fits.
-var upgradeNames = []string{"v{version}", "{version}"}
+var upgradeNameTemplates = []string{"v{version}", "{version}"}
 
 // Import maps e to a profile named name for the goos/goarch platform.
 func Import(e Entry, name, goos, goarch string) (Mapping, error) {
@@ -98,11 +97,11 @@ func Import(e Entry, name, goos, goarch string) (Mapping, error) {
 		return Mapping{}, fmt.Errorf("%s is a %s chain; forklab runs Cosmos SDK chains", e.Location, c.ChainType)
 	}
 	m := Mapping{
-		Doc:      profile.Document{Name: name, Binaries: map[string]profile.BinaryDocument{}},
-		location: e.Location,
-		vars:     profile.Vars{OS: goos, Arch: goarch},
-		origins:  map[string]origin{},
-		names:    map[string]string{},
+		Doc:          profile.Document{Name: name, Binaries: map[string]profile.BinaryDocument{}},
+		location:     e.Location,
+		vars:         profile.Vars{OS: goos, Arch: goarch},
+		origins:      map[string]origin{},
+		upgradeNames: map[string]string{},
 	}
 	d := &m.Doc
 	set := func(path string, field *string, value string, source Source, note string) {
@@ -161,14 +160,14 @@ func Import(e Entry, name, goos, goarch string) (Mapping, error) {
 			continue
 		}
 		if r.Name != "" {
-			m.names[r.key] = r.Name
+			m.upgradeNames[r.key] = r.Name
 		}
 	}
 
-	best, bestMatches := upgradeNames[0], 0
-	for _, t := range upgradeNames {
+	best, bestMatches := upgradeNameTemplates[0], 0
+	for _, t := range upgradeNameTemplates {
 		n := 0
-		for version, want := range m.names {
+		for version, want := range m.upgradeNames {
 			if profile.Template(t).Expand(profile.Vars{Version: version}) == want {
 				n++
 			}
@@ -178,12 +177,12 @@ func Import(e Entry, name, goos, goarch string) (Mapping, error) {
 		}
 	}
 	switch {
-	case len(m.names) == 0:
+	case len(m.upgradeNames) == 0:
 		set("upgrade_name", &d.UpgradeName, best, SourceDefault, "the registry names no upgrade for these versions")
 	case bestMatches == 0:
 		set("upgrade_name", &d.UpgradeName, best, SourceDefault, "no template gives the registry's upgrade names")
 	default:
-		set("upgrade_name", &d.UpgradeName, best, SourceRegistry, fmt.Sprintf("gives the registry's upgrade name for %d of %d versions", bestMatches, len(m.names)))
+		set("upgrade_name", &d.UpgradeName, best, SourceRegistry, fmt.Sprintf("gives the registry's upgrade name for %d of %d versions", bestMatches, len(m.upgradeNames)))
 	}
 
 	for _, s := range c.Snapshots {
@@ -347,7 +346,7 @@ func (m Mapping) Report(final profile.Document) Report {
 		}
 	}
 	for _, version := range slices.Sorted(maps.Keys(final.Binaries)) {
-		name, ok := m.names[version]
+		name, ok := m.upgradeNames[version]
 		if !ok {
 			continue
 		}

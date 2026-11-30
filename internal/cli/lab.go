@@ -392,7 +392,7 @@ func labProfile(base profile.Entry, f binaryFlags, version string) (profile.Entr
 	if target != version {
 		return profile.Entry{}, output.Usagef("--binary must target --version %s", version)
 	}
-	d := base.Snapshot()
+	d := base.ResolvedDocument()
 	d.Binaries = maps.Clone(d.Binaries)
 	if err := f.apply(&d); err != nil {
 		return profile.Entry{}, err

@@ -425,7 +425,7 @@ type docFlags struct {
 // mode's resolved filters inline before applying the requested clear.
 func (f docFlags) document(e profile.Entry) profile.Document {
 	if f.noFreshPatches || f.noForkPatches {
-		return e.Snapshot()
+		return e.ResolvedDocument()
 	}
 	return e.Doc
 }

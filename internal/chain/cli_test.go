@@ -288,9 +288,9 @@ func TestFailedRunIsCommandError(t *testing.T) {
 	}
 }
 
-func TestProposalFileMatchesWhatTheChainAccepted(t *testing.T) {
+func TestProposalDocumentMatchesWhatTheChainAccepted(t *testing.T) {
 	// The chain accepted this shape in the capture run.
-	p := ProposalFile{
+	p := ProposalDocument{
 		Messages: []any{SoftwareUpgradeMsg("cosmos10d07y265gmmuvt4z0w9aw880jnsr700j6zn9kn", Plan{Name: "v-next", Height: 63, Info: "forklab"})},
 		Deposit:  "1stake", Title: "upgrade", Summary: "upgrade proposal",
 	}

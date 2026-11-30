@@ -73,7 +73,7 @@ func TestLabBinarySnapshotIsConsistentAndSelfContained(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			d := overridden.Snapshot()
+			d := overridden.ResolvedDocument()
 			if d.PatchesFile != "" || !reflect.DeepEqual(d.FreshPatches, base.Profile.FreshPatches) {
 				t.Fatalf("patches lost: %+v", d)
 			}

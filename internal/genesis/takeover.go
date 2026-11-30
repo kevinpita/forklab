@@ -188,7 +188,7 @@ type injectedDelegation struct {
 // On error the genesis is left unchanged.
 func Takeover(g *Genesis, in TakeoverInput) (*TakeoverReport, error) {
 	top, appState := maps.Clone(g.top), maps.Clone(g.appState)
-	report, err := takeOver(g, in)
+	report, err := runTakeover(g, in)
 	if err != nil {
 		g.top, g.appState = top, appState
 		return nil, err
@@ -196,7 +196,7 @@ func Takeover(g *Genesis, in TakeoverInput) (*TakeoverReport, error) {
 	return report, nil
 }
 
-func takeOver(g *Genesis, in TakeoverInput) (*TakeoverReport, error) {
+func runTakeover(g *Genesis, in TakeoverInput) (*TakeoverReport, error) {
 	newKeys, err := parseNodeKeys(in.Validators)
 	if err != nil {
 		return nil, err
@@ -513,7 +513,7 @@ func (t *takeover) writeStaking() (*TakeoverReport, error) {
 		v := &t.validators[i]
 		raws[i] = v.raw
 		if v.consAddr != nil {
-			raws[i], err = edit(v.raw, func(o obj) error {
+			raws[i], err = edit(v.raw, func(o jsonObject) error {
 				return errors.Join(
 					o.set("consensus_pubkey", consensusPubKeyJSON{Type: v.pubType, Key: v.pubKey}),
 					o.set("tokens", v.tokens.String()),
@@ -576,7 +576,7 @@ func (t *takeover) writeStaking() (*TakeoverReport, error) {
 
 // writeDelegations appends the gov account's delegations; the gov account
 // must not already delegate to a chosen validator.
-func (t *takeover) writeDelegations(st obj) error {
+func (t *takeover) writeDelegations(st jsonObject) error {
 	delegations, err := st.list("delegations")
 	if err != nil {
 		return fmt.Errorf("staking: %w", err)
@@ -614,7 +614,7 @@ type consensusSet struct {
 func loadConsensusSet(g *Genesis) (consensusSet, error) {
 	var set consensusSet
 	var entries []json.RawMessage
-	var consensus obj
+	var consensus jsonObject
 	if raw, ok := g.top["consensus"]; ok {
 		if err := json.Unmarshal(raw, &consensus); err != nil {
 			return set, fmt.Errorf("genesis: consensus: %w", err)
@@ -624,7 +624,7 @@ func loadConsensusSet(g *Genesis) (consensusSet, error) {
 	if err != nil {
 		return set, fmt.Errorf("genesis: consensus: %w", err)
 	}
-	topEntries, err := obj(g.top).list("validators")
+	topEntries, err := jsonObject(g.top).list("validators")
 	if err != nil {
 		return set, fmt.Errorf("genesis: %w", err)
 	}
@@ -705,7 +705,7 @@ func (t *takeover) writeConsensusSet(oldSet consensusSet) error {
 		t.g.top["validators"] = raw
 		return nil
 	}
-	var consensus obj
+	var consensus jsonObject
 	if err := json.Unmarshal(t.g.top["consensus"], &consensus); err != nil {
 		return fmt.Errorf("genesis: consensus: %w", err)
 	}
@@ -781,7 +781,7 @@ func (t *takeover) writeSlashing() error {
 		if !ok {
 			continue
 		}
-		missed[i], err = edit(raw, func(o obj) error {
+		missed[i], err = edit(raw, func(o jsonObject) error {
 			return errors.Join(o.set("address", newAddr), o.set("missed_blocks", []json.RawMessage{}))
 		})
 		if err != nil {
@@ -866,7 +866,7 @@ func (t *takeover) writeDistribution() error {
 
 // addStartingInfos records the injected delegations in one pass over each
 // distribution list.
-func (t *takeover) addStartingInfos(dist obj) error {
+func (t *takeover) addStartingInfos(dist jsonObject) error {
 	wanted := map[string]bool{}
 	for _, d := range t.injected {
 		wanted[d.operator] = true
@@ -908,8 +908,8 @@ func (t *takeover) addStartingInfos(dist obj) error {
 		if period, ok := previous[view.ValidatorAddress]; !ok || view.Period.String() != period {
 			continue
 		}
-		historical[i], err = edit(raw, func(o obj) error {
-			rewards, err := edit(o["rewards"], func(r obj) error {
+		historical[i], err = edit(raw, func(o jsonObject) error {
+			rewards, err := edit(o["rewards"], func(r jsonObject) error {
 				var count uint32
 				if err := r.get("reference_count", &count); err != nil {
 					return err
@@ -962,7 +962,7 @@ func (t *takeover) addStartingInfos(dist obj) error {
 // supply) in one auth pass and one bank pass, then checks that the gov
 // delegator has an account.
 func (t *takeover) writeAccounts(accounts []Account) error {
-	found, err := addAccounts(t.g, accounts, []string{t.gov}, &Coin{Denom: t.bondDenom, Amount: t.boost})
+	found, err := patchAuthAndBank(t.g, accounts, []string{t.gov}, &Coin{Denom: t.bondDenom, Amount: t.boost})
 	if err != nil {
 		return err
 	}

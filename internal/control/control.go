@@ -132,8 +132,8 @@ func (c Controller) Pause(ctx context.Context, height int64) (*State, error) {
 		}
 		st.Args[i] = slices.Clone(s.Args)
 		args[i] = append(slices.Clone(s.Args), halt...)
-		if h, err := c.Clients[i].AppInfo(ctx); err == nil && h.Height > height {
-			return nil, fmt.Errorf("node %d already committed height %d, beyond requested %d", i, h.Height, height)
+		if appInfo, err := c.Clients[i].AppInfo(ctx); err == nil && appInfo.Height > height {
+			return nil, fmt.Errorf("node %d already committed height %d, beyond requested %d", i, appInfo.Height, height)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -164,15 +164,15 @@ func (c Controller) Pause(ctx context.Context, height int64) (*State, error) {
 	for {
 		ready := true
 		for i, s := range specs {
-			status, err := c.Clients[i].AppInfo(ctx)
+			appInfo, err := c.Clients[i].AppInfo(ctx)
 			if err != nil {
 				ready = false
 				continue
 			}
-			if status.Height > height {
-				return &st, fmt.Errorf("exact pause failed: node %d committed %d instead of %d; barrier retained, use lab resume", i, status.Height, height)
+			if appInfo.Height > height {
+				return &st, fmt.Errorf("exact pause failed: node %d committed %d instead of %d; barrier retained, use lab resume", i, appInfo.Height, height)
 			}
-			if status.Height != height || !hasMarker(s.LogPath, offsets[i], strategy.Marker(height)) {
+			if appInfo.Height != height || !hasMarker(s.LogPath, offsets[i], strategy.Marker(height)) {
 				ready = false
 			}
 		}
@@ -230,8 +230,8 @@ func (c Controller) Resume(ctx context.Context) error {
 	}
 	heights := make([]int64, len(c.Clients))
 	for i, rpc := range c.Clients {
-		if status, err := rpc.AppInfo(ctx); err == nil {
-			heights[i] = status.Height
+		if appInfo, err := rpc.AppInfo(ctx); err == nil {
+			heights[i] = appInfo.Height
 		}
 	}
 	if _, err := c.Supervisor.Stop(supervisor.All, 0); err != nil {

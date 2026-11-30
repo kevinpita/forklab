@@ -331,7 +331,7 @@ func (b *builder) addValidators(ctx context.Context, cli chain.CLI, rpc *chain.C
 	for _, a := range c.Accounts {
 		accounts[a.Name] = a.Address
 	}
-	p := chain.ProposalFile{Messages: []any{}, Title: "add the lab validators", Summary: "add the lab validators", Metadata: "add the lab validators"}
+	p := chain.ProposalDocument{Messages: []any{}, Title: "add the lab validators", Summary: "add the lab validators", Metadata: "add the lab validators"}
 	for i := 1; i < len(nodes); i++ {
 		res, err := b.cli.run("show validator "+nodes[i].Name, append(show, "--home", b.home(i))...)
 		if err != nil {

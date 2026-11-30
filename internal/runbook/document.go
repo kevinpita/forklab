@@ -1,4 +1,4 @@
-// Package runbook executes chain-independent transaction and inspection recipes.
+// Package runbook executes chain-independent transaction and inspection runbooks.
 package runbook
 
 import (
@@ -93,8 +93,7 @@ type Node struct {
 // longer than an ordinary step.
 const UpgradeTimeout = 10 * time.Minute
 
-// templated reports whether a field is rendered before it has its value.
-func templated(s string) bool { return strings.Contains(s, "{{") }
+func containsTemplate(s string) bool { return strings.Contains(s, "{{") }
 
 // The validate methods check what is known before rendering, and everything
 // once the templates are rendered.
@@ -106,7 +105,7 @@ func (u Upgrade) validate() error {
 	if u.Height < 0 || u.In < 0 || (u.Height > 0) == (u.In > 0) {
 		return fmt.Errorf("upgrade requires exactly one of a positive height and a positive in")
 	}
-	if u.Name != "" && !templated(u.Name) {
+	if u.Name != "" && !containsTemplate(u.Name) {
 		return supervisor.PlanName(u.Name)
 	}
 	return nil
@@ -123,10 +122,10 @@ func (g Gov) validate() error {
 		return s.Validate("")
 	}
 	v := g.Vote
-	if _, err := v.id(); err != nil && !templated(v.Proposal) {
+	if _, err := v.id(); err != nil && !containsTemplate(v.Proposal) {
 		return err
 	}
-	if _, ok := chain.VoteOptions[v.Option]; !ok && !templated(v.Option) {
+	if _, ok := chain.VoteOptions[v.Option]; !ok && !containsTemplate(v.Option) {
 		return fmt.Errorf("gov vote option %q: want yes, no, abstain, veto, or no_with_veto", v.Option)
 	}
 	for _, k := range v.From {
@@ -155,7 +154,7 @@ func (n Node) validate() error {
 	default:
 		return fmt.Errorf("node action %q: want stop, start, kill, or restart", n.Action)
 	}
-	if i, err := strconv.Atoi(n.Target); n.Target != "all" && !templated(n.Target) && (err != nil || i < 0) {
+	if i, err := strconv.Atoi(n.Target); n.Target != "all" && !containsTemplate(n.Target) && (err != nil || i < 0) {
 		return fmt.Errorf("node target %q: want a node index or all", n.Target)
 	}
 	return nil
@@ -221,10 +220,10 @@ func (d Document) Validate() error {
 		}
 		if s.Store != nil {
 			request := *s.Store
-			if templated(request.Name) {
+			if containsTemplate(request.Name) {
 				request.Name = "store"
 			}
-			if templated(request.KeyHex) {
+			if containsTemplate(request.KeyHex) {
 				request.KeyHex = "00"
 			}
 			if err := request.Validate(); err != nil {

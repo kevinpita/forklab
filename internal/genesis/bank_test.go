@@ -8,15 +8,15 @@ import (
 )
 
 func TestBankSupplyDecodesOrReturnsEmpty(t *testing.T) {
-	got, err := bankSupply(obj{})
+	got, err := bankSupply(jsonObject{})
 	if err != nil || len(got) != 0 {
 		t.Fatalf("missing supply = %+v, %v; want empty", got, err)
 	}
-	got, err = bankSupply(obj{"supply": json.RawMessage(`[{"denom":"stake","amount":"10"}]`)})
+	got, err = bankSupply(jsonObject{"supply": json.RawMessage(`[{"denom":"stake","amount":"10"}]`)})
 	if err != nil || !slices.Equal(got, []coinJSON{{Denom: "stake", Amount: "10"}}) {
 		t.Fatalf("valid supply = %+v, %v", got, err)
 	}
-	if _, err := bankSupply(obj{"supply": json.RawMessage(`"bad"`)}); err == nil || !strings.Contains(err.Error(), "bank supply:") {
+	if _, err := bankSupply(jsonObject{"supply": json.RawMessage(`"bad"`)}); err == nil || !strings.Contains(err.Error(), "bank supply:") {
 		t.Fatalf("invalid supply err = %v, want bank supply error", err)
 	}
 }

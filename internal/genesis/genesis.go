@@ -59,7 +59,7 @@ func (g *Genesis) Bytes() ([]byte, error) {
 		top["initial_height"] = raw
 	}
 	if raw, ok := top["consensus"]; ok {
-		var consensus obj
+		var consensus jsonObject
 		if err := json.Unmarshal(raw, &consensus); err != nil {
 			return nil, fmt.Errorf("genesis: consensus: %w", err)
 		}
@@ -68,7 +68,7 @@ func (g *Genesis) Bytes() ([]byte, error) {
 			if !ok || bytes.Equal(src, []byte("null")) {
 				continue
 			}
-			if err := sameContent(top[outer], src); err != nil {
+			if err := requireSameContent(top[outer], src); err != nil {
 				return nil, fmt.Errorf("genesis: %s and consensus.%s differ (patch consensus.%s): %w", outer, inner, inner, err)
 			}
 			top[outer] = src
@@ -153,13 +153,13 @@ func (g *Genesis) Supply(denom string) (*big.Int, error) {
 	return total, nil
 }
 
-// sameContent reports whether a top-level copy, when it holds anything,
+// requireSameContent checks that a top-level mirror, when it holds anything,
 // equals the value under .consensus, ignoring key order.
-func sameContent(copy, src json.RawMessage) error {
-	if copy == nil || bytes.Equal(copy, []byte("null")) || bytes.Equal(copy, []byte("[]")) {
+func requireSameContent(mirror, src json.RawMessage) error {
+	if mirror == nil || bytes.Equal(mirror, []byte("null")) || bytes.Equal(mirror, []byte("[]")) {
 		return nil
 	}
-	a, errA := decodeTree(copy)
+	a, errA := decodeTree(mirror)
 	b, errB := decodeTree(src)
 	if err := errors.Join(errA, errB); err != nil {
 		return err
@@ -170,16 +170,15 @@ func sameContent(copy, src json.RawMessage) error {
 	return nil
 }
 
-// obj is one JSON object with each field kept raw.
-type obj map[string]json.RawMessage
+type jsonObject map[string]json.RawMessage
 
 // module decodes one app_state module.
-func (g *Genesis) module(name string) (obj, error) {
+func (g *Genesis) module(name string) (jsonObject, error) {
 	raw, ok := g.appState[name]
 	if !ok {
 		return nil, fmt.Errorf("genesis: app_state.%s: missing", name)
 	}
-	var o obj
+	var o jsonObject
 	if err := json.Unmarshal(raw, &o); err != nil {
 		return nil, fmt.Errorf("genesis: app_state.%s: %w", name, err)
 	}
@@ -191,7 +190,7 @@ func (g *Genesis) hasModule(name string) bool {
 	return ok
 }
 
-func (g *Genesis) setModule(name string, o obj) error {
+func (g *Genesis) setModule(name string, o jsonObject) error {
 	raw, err := marshal(o)
 	if err != nil {
 		return err
@@ -201,7 +200,7 @@ func (g *Genesis) setModule(name string, o obj) error {
 }
 
 // get decodes field key into v. A missing key is an error.
-func (o obj) get(key string, v any) error {
+func (o jsonObject) get(key string, v any) error {
 	raw, ok := o[key]
 	if !ok {
 		return fmt.Errorf("missing field %q", key)
@@ -212,7 +211,7 @@ func (o obj) get(key string, v any) error {
 	return nil
 }
 
-func (o obj) set(key string, v any) error {
+func (o jsonObject) set(key string, v any) error {
 	raw, err := marshal(v)
 	if err != nil {
 		return fmt.Errorf("field %q: %w", key, err)
@@ -223,7 +222,7 @@ func (o obj) set(key string, v any) error {
 
 // list decodes an array field into raw elements. A missing or null field is
 // an empty list.
-func (o obj) list(key string) ([]json.RawMessage, error) {
+func (o jsonObject) list(key string) ([]json.RawMessage, error) {
 	raw, ok := o[key]
 	if !ok || bytes.Equal(raw, []byte("null")) {
 		return nil, nil
@@ -243,8 +242,8 @@ func decodeAs[T any](raw json.RawMessage) (T, error) {
 }
 
 // edit decodes raw as an object, lets fn change fields, and re-encodes it.
-func edit(raw json.RawMessage, fn func(obj) error) (json.RawMessage, error) {
-	var o obj
+func edit(raw json.RawMessage, fn func(jsonObject) error) (json.RawMessage, error) {
+	var o jsonObject
 	if err := json.Unmarshal(raw, &o); err != nil {
 		return nil, err
 	}

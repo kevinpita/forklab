@@ -131,7 +131,7 @@ func Export(ctx context.Context, in ExportInput) (Exported, error) {
 	in.Reporter.Emit("snapshot.cache", "Snapshot export cache checked", progress.Completed)
 	if _, ok := extracted(archive, info, home); !ok {
 		size := info.Size()
-		basis := fmt.Sprintf("%dx the %s archive", exportSpaceFactor, memory.Human(uint64(size)))
+		basis := fmt.Sprintf("%dx the %s archive", exportSpaceFactor, memory.FormatBytes(uint64(size)))
 		if err := CheckFreeSpace(in.WorkDir, exportSpaceFactor*size, basis); err != nil {
 			return Exported{}, err
 		}

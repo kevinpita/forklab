@@ -57,7 +57,7 @@ esac
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	var submitted uint64
-	id, votes, err := submitAndPass(ctx, chain.CLI{Bin: bin}, rpc, lab.Config{}, chain.ProposalFile{}, time.Second, func(id uint64) { submitted = id }, func(e taskprogress.Event) { events = append(events, e) })
+	id, votes, err := submitAndPass(ctx, chain.CLI{Bin: bin}, rpc, lab.Config{}, chain.ProposalDocument{}, time.Second, func(id uint64) { submitted = id }, func(e taskprogress.Event) { events = append(events, e) })
 	if err != nil || id != 2 || submitted != 2 || len(votes) != 1 {
 		t.Fatalf("id %d submitted %d votes %v err %v", id, submitted, votes, err)
 	}

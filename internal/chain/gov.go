@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// ProposalFile is the JSON `tx gov submit-proposal` reads.
-type ProposalFile struct {
+// ProposalDocument is the JSON `tx gov submit-proposal` reads.
+type ProposalDocument struct {
 	Messages []any `json:"messages"`
 	// Metadata must be set when Messages is empty: gov rejects a proposal
 	// with neither.
@@ -99,7 +99,7 @@ func SetParam(params map[string]any, assignment string) error {
 
 // SubmitProposal writes p to a temporary file and submits it from the key
 // named from. It returns the broadcast hash.
-func (c CLI) SubmitProposal(ctx context.Context, from string, p ProposalFile) (string, error) {
+func (c CLI) SubmitProposal(ctx context.Context, from string, p ProposalDocument) (string, error) {
 	data, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
 		return "", err
@@ -170,21 +170,21 @@ type ProposalTemplate struct {
 }
 
 // Validate checks the template's fields before anything talks to the chain.
-// Its errors name each field with flag before it, so a command passes "--"
-// and its user reads flags, and a recipe passes "" and its user reads keys.
-func (t ProposalTemplate) Validate(flag string) error {
+// Its errors prefix each field with flagPrefix, so a command passes "--"
+// and its user reads flags, and a runbook passes "" and its user reads keys.
+func (t ProposalTemplate) Validate(flagPrefix string) error {
 	switch t.Template {
 	case "", "text":
 	case "upgrade":
 		if t.Name == "" || t.Height <= 0 {
-			return fmt.Errorf("%[1]stemplate upgrade needs %[1]sname and %[1]sheight", flag)
+			return fmt.Errorf("%[1]stemplate upgrade needs %[1]sname and %[1]sheight", flagPrefix)
 		}
 	case "params":
 		if t.Module == "" || len(t.Set) == 0 {
-			return fmt.Errorf("%[1]stemplate params needs %[1]smodule and at least one %[1]sset", flag)
+			return fmt.Errorf("%[1]stemplate params needs %[1]smodule and at least one %[1]sset", flagPrefix)
 		}
 	default:
-		return fmt.Errorf("%stemplate %q: want text, upgrade, or params", flag, t.Template)
+		return fmt.Errorf("%stemplate %q: want text, upgrade, or params", flagPrefix, t.Template)
 	}
 	return nil
 }

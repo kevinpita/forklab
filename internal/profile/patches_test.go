@@ -39,7 +39,7 @@ func TestPatchFileResolutionAndLabSnapshot(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(validated.ForkPatches, wantFork) {
 		t.Fatalf("validating a file from a different directory: %v, %v", validated.ForkPatches, err)
 	}
-	snapshot := loaded.Snapshot()
+	snapshot := loaded.ResolvedDocument()
 	if snapshot.PatchesFile != "" || len(snapshot.FreshPatches) != 1 || !reflect.DeepEqual(snapshot.ForkPatches, wantFork) {
 		t.Fatalf("lab profile = %+v", snapshot)
 	}

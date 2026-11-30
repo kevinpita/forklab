@@ -12,12 +12,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-type proposalDocument struct{ chain.ProposalFile }
+type proposalDocument struct{ chain.ProposalDocument }
 
 func (d proposalDocument) WriteHuman(w io.Writer) error {
 	e := json.NewEncoder(w)
 	e.SetIndent("", "  ")
-	return e.Encode(d.ProposalFile)
+	return e.Encode(d.ProposalDocument)
 }
 
 type proposalSaved struct {

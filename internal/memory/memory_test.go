@@ -113,7 +113,7 @@ func TestKilledRecognisesOnlySIGKILL(t *testing.T) {
 	}
 }
 
-func TestHumanFormatsByteCounts(t *testing.T) {
+func TestFormatBytes(t *testing.T) {
 	tests := []struct {
 		name  string
 		bytes uint64
@@ -128,8 +128,8 @@ func TestHumanFormatsByteCounts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := Human(tt.bytes); got != tt.want {
-				t.Errorf("Human(%d) = %q, want %q", tt.bytes, got, tt.want)
+			if got := FormatBytes(tt.bytes); got != tt.want {
+				t.Errorf("FormatBytes(%d) = %q, want %q", tt.bytes, got, tt.want)
 			}
 		})
 	}

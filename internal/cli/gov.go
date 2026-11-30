@@ -158,7 +158,7 @@ func submitProposal(ctx context.Context, e labEnv, c chain.CLI, rpc *chain.Clien
 	if file != "" {
 		hash, err = c.Broadcast(ctx, govKey, "gov", "submit-proposal", file)
 	} else {
-		var p chain.ProposalFile
+		var p chain.ProposalDocument
 		if p, err = buildProposal(ctx, c, f); err != nil {
 			return v, err
 		}
@@ -196,8 +196,8 @@ func upgradeWarning(ctx context.Context, c chain.CLI, rpc *chain.Client, profile
 
 // buildProposal fills a template with the gov module authority and the
 // chain's minimum deposit.
-func buildProposal(ctx context.Context, c chain.CLI, f chain.ProposalTemplate) (chain.ProposalFile, error) {
-	p := chain.ProposalFile{Messages: []any{}, Title: f.Title, Summary: f.Summary, Metadata: f.Metadata, Deposit: f.Deposit, Expedited: f.Expedited}
+func buildProposal(ctx context.Context, c chain.CLI, f chain.ProposalTemplate) (chain.ProposalDocument, error) {
+	p := chain.ProposalDocument{Messages: []any{}, Title: f.Title, Summary: f.Summary, Metadata: f.Metadata, Deposit: f.Deposit, Expedited: f.Expedited}
 	authority := func() (string, error) { return c.ModuleAddress(ctx, "gov") }
 	switch f.Template {
 	case "text":

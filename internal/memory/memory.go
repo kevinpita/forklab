@@ -71,24 +71,24 @@ func cgroupAvailable() uint64 {
 				continue
 			}
 			used, _ := readUint(filepath.Join(dir, "memory.current"))
-			used -= min(used, cgroupFile(dir))
+			used -= min(used, cgroupPageCache(dir))
 			room = min(room, limit-min(limit, used))
 		}
 	}
 	return room
 }
 
-func cgroupFile(dir string) uint64 {
+func cgroupPageCache(dir string) uint64 {
 	data, _ := os.ReadFile(filepath.Join(dir, "memory.stat"))
-	var file uint64
+	var pageCache uint64
 	for line := range strings.Lines(string(data)) {
 		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
 		if key == "active_file" || key == "inactive_file" {
 			n, _ := strconv.ParseUint(value, 10, 64)
-			file += n
+			pageCache += n
 		}
 	}
-	return file
+	return pageCache
 }
 
 func readUint(path string) (uint64, bool) {
@@ -166,8 +166,8 @@ func KilledHint(phase string) string {
 	return fmt.Sprintf("killed (SIGKILL), probably out of memory during %s: see %s", phase, Doc)
 }
 
-// Human renders a byte count for a message.
-func Human(n uint64) string {
+// FormatBytes renders a byte count for a message.
+func FormatBytes(n uint64) string {
 	const unit = 1024
 	if n < unit {
 		return fmt.Sprintf("%d B", n)

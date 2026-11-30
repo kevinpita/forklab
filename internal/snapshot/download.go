@@ -294,7 +294,7 @@ func CheckFreeSpace(dir string, need int64, basis string) error {
 		if basis != "" {
 			basis = " (" + basis + ")"
 		}
-		return fmt.Errorf("%w in %s: need %s%s, available %s", ErrNoSpace, dir, memory.Human(uint64(need)), basis, memory.Human(avail))
+		return fmt.Errorf("%w in %s: need %s%s, available %s", ErrNoSpace, dir, memory.FormatBytes(uint64(need)), basis, memory.FormatBytes(avail))
 	}
 	return nil
 }

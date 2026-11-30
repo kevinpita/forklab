@@ -18,7 +18,7 @@ import (
 	"github.com/kevinpita/forklab/internal/chain"
 )
 
-// Runtime is the boundary between a portable recipe and a particular chain.
+// Runtime is the boundary between a portable runbook and a particular chain.
 // Transactions return both CheckTx and committed execution failures as results;
 // transport and signing failures return errors.
 type Runtime interface {
@@ -171,7 +171,7 @@ func renderInto(values map[string]any, fields ...*string) error {
 	return nil
 }
 
-func asValue(v any) (any, error) {
+func toJSONValue(v any) (any, error) {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
@@ -187,7 +187,7 @@ func asValue(v any) (any, error) {
 // output beside its error.
 func labAction(name string, run func() (any, error)) (string, any, error) {
 	out, err := run()
-	value, encodeErr := asValue(out)
+	value, encodeErr := toJSONValue(out)
 	if err == nil {
 		err = encodeErr
 	}
@@ -206,7 +206,7 @@ func (r Runner) execute(ctx context.Context, s Step, v map[string]any) (string, 
 			return "tx", nil, err
 		}
 		tx, err := r.Runtime.Tx(ctx, from, args)
-		value, encodeErr := asValue(tx)
+		value, encodeErr := toJSONValue(tx)
 		if err != nil {
 			return "tx", value, err
 		}
@@ -233,7 +233,7 @@ func (r Runner) execute(ctx context.Context, s Step, v map[string]any) (string, 
 		if err != nil {
 			return "assert", nil, err
 		}
-		input, err := asValue(v)
+		input, err := toJSONValue(v)
 		if err != nil {
 			return "assert", nil, err
 		}
@@ -268,7 +268,7 @@ func (r Runner) execute(ctx context.Context, s Step, v map[string]any) (string, 
 		if err != nil {
 			return "store", nil, err
 		}
-		out, err = asValue(out)
+		out, err = toJSONValue(out)
 		return "store", out, err
 	case s.Script != nil:
 		args, err := renderArgs(s.Script, v)

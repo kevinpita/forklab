@@ -96,7 +96,7 @@ func decode(t *testing.T, s string) Document {
 	return d
 }
 
-func TestRecipeOrderTemplatesAssertionsAndPause(t *testing.T) {
+func TestRunbookOrderTemplatesAssertionsAndPause(t *testing.T) {
 	d := decode(t, `version: 1
 vars: {amount: '10'}
 steps:
@@ -169,7 +169,7 @@ steps:
 	}
 }
 
-func TestScriptsReadContextUseRecipeDirectoryAndStopOnFailure(t *testing.T) {
+func TestScriptsReadContextUseRunbookDirectoryAndStopOnFailure(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "check.sh"), []byte("#!/bin/sh\ncat > input.json\nprintf '%s' '{\"checked\":true}'\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -197,7 +197,7 @@ func TestScriptsReadContextUseRecipeDirectoryAndStopOnFailure(t *testing.T) {
 	}
 }
 
-func TestValidationRejectsBadRecipesBeforeExecution(t *testing.T) {
+func TestValidationRejectsBadRunbooksBeforeExecution(t *testing.T) {
 	cases := []string{
 		"version: 2\nsteps: [{resume: true}]",
 		"version: 1\nsteps: [{tx: {from: val0, args: [bank]}, query: [bank]}]",
@@ -276,7 +276,7 @@ func TestHoldWaitsForManualResumeWithoutDefaultTimeout(t *testing.T) {
 	}
 }
 
-func TestCancelledRecipeNeverBroadcasts(t *testing.T) {
+func TestCancelledRunbookNeverBroadcasts(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	f := &fakeRuntime{}
@@ -349,14 +349,14 @@ steps:
 `)
 	d.Vars["voter"] = "val0"
 	f := &fakeRuntime{}
-	report, err := (Runner{Runtime: f, Dir: "/recipes"}).Run(context.Background(), d)
+	report, err := (Runner{Runtime: f, Dir: "/runbooks"}).Run(context.Background(), d)
 	if err != nil {
 		t.Fatalf("report=%+v err=%v", report, err)
 	}
 	want := []string{
 		"node:stop:1:", "node:restart:all:2.0.0", "upgrade:2.0.0:v2.0.0:40",
 		"submit:params:after v2.0.0:[max_validators=40]:true", "vote:7:no:[val0 gov]",
-		"submit:/recipes/proposal.json::[]:false", "vote:3:yes:[]",
+		"submit:/runbooks/proposal.json::[]:false", "vote:3:yes:[]",
 	}
 	if !reflect.DeepEqual(f.calls, want) {
 		t.Fatalf("calls=%q", f.calls)
@@ -412,7 +412,7 @@ func TestRenderedActionValuesAreCheckedBeforeTheLabIsTouched(t *testing.T) {
 	}
 }
 
-func TestGovSubmitErrorsNameRecipeFields(t *testing.T) {
+func TestGovSubmitErrorsNameRunbookFields(t *testing.T) {
 	for want, s := range map[string]string{
 		"step 1: template upgrade needs name and height":              "{template: upgrade, name: v2}",
 		"step 1: template params needs module and at least one set":   "{template: params, module: staking}",

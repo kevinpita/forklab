@@ -39,9 +39,10 @@ type Entry struct {
 	Profile Profile
 }
 
-// Snapshot makes the profile self-contained for a lab. Later edits to or
-// removal of a patch file cannot change the corrections the lab was built with.
-func (e Entry) Snapshot() Document {
+// ResolvedDocument makes the profile self-contained for a lab. Later edits to
+// or removal of a patch file cannot change the corrections the lab was built
+// with.
+func (e Entry) ResolvedDocument() Document {
 	d := e.Doc
 	d.PatchesFile = ""
 	d.FreshPatches = slices.Clone(e.Profile.FreshPatches)

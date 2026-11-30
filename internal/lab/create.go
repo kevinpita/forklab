@@ -338,7 +338,7 @@ func memoryWarning(size, avail uint64, validators int) string {
 		return ""
 	}
 	return fmt.Sprintf("the exported genesis is %s: creating the lab needs about %s of memory and the first start of its %d node(s) about %s (%s each, all at once), and %s is available. These are estimates that can be off by 2x. A process that runs out of memory is killed. See %s",
-		memory.Human(size), memory.Human(create), validators, memory.Human(start), memory.Human(node), memory.Human(avail), memory.Doc)
+		memory.FormatBytes(size), memory.FormatBytes(create), validators, memory.FormatBytes(start), memory.FormatBytes(node), memory.FormatBytes(avail), memory.Doc)
 }
 
 // warnMemory reports memoryWarning as a progress event, and on warn when
@@ -406,7 +406,7 @@ func (b *builder) build() (Config, error) {
 		Version:    b.in.Version,
 		Validators: b.in.Validators,
 		CreatedAt:  time.Now().UTC().Truncate(time.Second),
-		Profile:    b.in.Profile.Snapshot(),
+		Profile:    b.in.Profile.ResolvedDocument(),
 		Cosmovisor: b.cosmovisor,
 	}
 	if b.docker {

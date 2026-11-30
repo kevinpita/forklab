@@ -404,7 +404,7 @@ func terminal(status string) bool {
 // yes from every lab key that can pass it, and waits for the proposal to
 // pass. A proposal that ends any other way is an error naming the chain's
 // reason; any other error after submission wraps errUndecided.
-func submitAndPass(ctx context.Context, c chain.CLI, rpc *chain.Client, cfg lab.Config, p chain.ProposalFile, voting time.Duration, submitted func(id uint64), report taskprogress.Reporter) (uint64, []voteResult, error) {
+func submitAndPass(ctx context.Context, c chain.CLI, rpc *chain.Client, cfg lab.Config, p chain.ProposalDocument, voting time.Duration, submitted func(id uint64), report taskprogress.Reporter) (uint64, []voteResult, error) {
 	report.Emit("upgrade.submit", "Submitting upgrade proposal", taskprogress.Started)
 	hash, err := c.SubmitProposal(ctx, govKey, p)
 	if err != nil {
@@ -694,7 +694,7 @@ func newUpgradeCancelCmd(a *app, ref *string) *cobra.Command {
 				return err
 			}
 			title := fmt.Sprintf("cancel upgrade %s at height %d", plan.Name, plan.Height)
-			p := chain.ProposalFile{Messages: []any{chain.CancelUpgradeMsg(auth)}, Title: title, Summary: title, Metadata: title, Expedited: expedited}
+			p := chain.ProposalDocument{Messages: []any{chain.CancelUpgradeMsg(auth)}, Title: title, Summary: title, Metadata: title, Expedited: expedited}
 			if p.Deposit, err = minDeposit(ctx, c, expedited); err != nil {
 				return err
 			}
