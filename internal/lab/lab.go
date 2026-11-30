@@ -137,13 +137,15 @@ type Mnemonic struct {
 
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
-// CheckName rejects names that are not one lowercase path segment.
-func CheckName(name string) error {
+func checkName(kind, name string) error {
 	if !nameRe.MatchString(name) {
-		return fmt.Errorf("%q is not a valid lab name (lowercase letters, digits, - and _)", name)
+		return fmt.Errorf("%q is not a valid %s name (lowercase letters, digits, - and _)", name, kind)
 	}
 	return nil
 }
+
+// CheckName rejects names that are not one lowercase path segment.
+func CheckName(name string) error { return checkName("lab", name) }
 
 // Labs is the directory holding every lab, normally $FORKLAB_HOME/labs.
 type Labs struct {

@@ -86,7 +86,7 @@ func (b *builder) forkInPlace(c *Config) error {
 	if err := os.MkdirAll(filepath.Join(home, "data"), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(home, "data", "priv_validator_state.json"), []byte(zeroValidatorState), 0o600); err != nil {
+	if err := writeZeroValidatorState(filepath.Join(home, "data")); err != nil {
 		return err
 	}
 
@@ -444,5 +444,5 @@ func copyNodeData(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(to, "priv_validator_state.json"), []byte(zeroValidatorState), 0o600)
+	return writeZeroValidatorState(to)
 }

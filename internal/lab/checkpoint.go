@@ -99,12 +99,7 @@ type CheckpointNode struct {
 }
 
 // CheckCheckpointName rejects names that are not one lowercase path segment.
-func CheckCheckpointName(name string) error {
-	if !nameRe.MatchString(name) {
-		return fmt.Errorf("%q is not a valid checkpoint name (lowercase letters, digits, - and _)", name)
-	}
-	return nil
-}
+func CheckCheckpointName(name string) error { return checkName("checkpoint", name) }
 
 func checkpointDir(dir, name string) string { return filepath.Join(dir, checkpointsDir, name) }
 

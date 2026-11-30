@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -55,6 +56,8 @@ type rehearsalResult struct {
 	Addresses []string  `json:"addresses"`
 }
 
+var rehearsalDBs = []string{"application.db", "state.db", "blockstore.db"}
+
 func (b *builder) forkRehearsal(c *Config) error {
 	b.in.Reporter.Emit("lab.rehearsal", "Preparing rehearsal", progress.Started)
 	helper, err := supervisor.RehearsalHelper()
@@ -73,18 +76,17 @@ func (b *builder) forkRehearsal(c *Config) error {
 		return err
 	}
 	for _, entry := range entries {
-		switch entry.Name() {
-		case "application.db", "state.db", "blockstore.db":
+		if slices.Contains(rehearsalDBs, entry.Name()) {
 			if !entry.IsDir() {
 				return fmt.Errorf("snapshot %s is not a directory", entry.Name())
 			}
-		default:
-			if err := os.RemoveAll(filepath.Join(dataDir, entry.Name())); err != nil {
-				return err
-			}
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dataDir, entry.Name())); err != nil {
+			return err
 		}
 	}
-	for _, name := range []string{"application.db", "state.db", "blockstore.db"} {
+	for _, name := range rehearsalDBs {
 		info, err := os.Lstat(filepath.Join(dataDir, name))
 		if err != nil {
 			return fmt.Errorf("snapshot %s: %w", name, err)
@@ -93,7 +95,7 @@ func (b *builder) forkRehearsal(c *Config) error {
 			return fmt.Errorf("snapshot %s is not a directory", name)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dataDir, "priv_validator_state.json"), []byte(zeroValidatorState), 0o600); err != nil {
+	if err := writeZeroValidatorState(dataDir); err != nil {
 		return err
 	}
 	if err := b.normalizeGenesis(); err != nil {
@@ -134,7 +136,7 @@ func (b *builder) forkRehearsal(c *Config) error {
 		return err
 	}
 	for i := 1; i < len(c.Nodes); i++ {
-		for _, name := range []string{"application.db", "state.db", "blockstore.db"} {
+		for _, name := range rehearsalDBs {
 			dst := filepath.Join(b.home(i), "data", name)
 			if err := os.RemoveAll(dst); err != nil {
 				return err

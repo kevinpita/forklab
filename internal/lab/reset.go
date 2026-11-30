@@ -117,6 +117,10 @@ const zeroValidatorState = `{
 }
 `
 
+func writeZeroValidatorState(dataDir string) error {
+	return os.WriteFile(filepath.Join(dataDir, "priv_validator_state.json"), []byte(zeroValidatorState), 0o600)
+}
+
 // resetData empties a node's data directory the way unsafe-reset-all does.
 func resetData(data string) error {
 	if err := os.RemoveAll(data); err != nil {
@@ -125,5 +129,5 @@ func resetData(data string) error {
 	if err := os.Mkdir(data, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(data, "priv_validator_state.json"), []byte(zeroValidatorState), 0o600)
+	return writeZeroValidatorState(data)
 }
