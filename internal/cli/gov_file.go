@@ -33,7 +33,7 @@ func writeProposalFile(path string, value any, force bool) error {
 	if err != nil {
 		return err
 	}
-	return writeNewOrForceFile(path, append(data, '\n'), force, "proposal")
+	return writeNewOrForceFile(path, append(data, '\n'), force, "proposal", 0o600)
 }
 
 func newGovWriteCmd(a *app) *cobra.Command {

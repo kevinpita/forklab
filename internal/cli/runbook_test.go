@@ -44,6 +44,11 @@ func TestRunbookWriteShowRoundTripAndValidation(t *testing.T) {
 	if code, _, _ := run("runbook", "validate", file); code != 0 {
 		t.Fatal("saved runbook not valid")
 	}
+	replacement := strings.Replace(document, "a test", "replacement", 1)
+	if code, out, stderr := run("runbook", "write", file, "--document", replacement, "--force"); code != 0 {
+		t.Fatalf("force %d out=%s stderr=%s", code, out, stderr)
+	}
+	assertPrivateFile(t, file)
 }
 
 func TestRunbookFailureWritesOneFailedEnvelopeAndReport(t *testing.T) {

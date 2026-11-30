@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-var fixtureExe string
+var fixtureExe, fixtureTestdata string
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "forklab-tui-fixture-")
@@ -21,20 +21,21 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	td, err := filepath.Abs("testdata")
+	fixtureTestdata, err = filepath.Abs("testdata")
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	fixtureExe = filepath.Join(dir, "fake-forklab.sh")
-	script := fmt.Sprintf(`#!/bin/sh
+	script := `#!/bin/sh
+td=$1
+shift
 args=""
 for a in "$@"; do
   [ "$a" = "--progress=json" ] && continue
   if [ -z "$args" ]; then args="$a"; else args="$args $a"; fi
 done
-td=%q
 case "$args" in
   "node list --json"|"node stop 0 --lab demo --json"|"node stop 0 --lab one --json"|"node start 1 --json"|"node list --lab one --json"|"node restart 0 --binary 2.0.0 --lab one --json")
     cat "$td/node_list_stopped.json" ;;
@@ -72,9 +73,9 @@ case "$args" in
   "node logs 0 -f --tail 500 --json")
     cat "$td/node_logs.ndjson"; exec sleep 60 ;;
   *)
-    printf '{"ok":false,"error":{"code":"usage","message":"fixture has no \"%%s\""}}\n' "$args"; exit 2 ;;
+    printf '{"ok":false,"error":{"code":"usage","message":"fixture has no \"%s\""}}\n' "$args"; exit 2 ;;
 esac
-`, td)
+`
 	if err := os.WriteFile(fixtureExe, []byte(script), 0o755); err != nil {
 		_ = os.RemoveAll(dir)
 		fmt.Fprintln(os.Stderr, err)
@@ -86,7 +87,19 @@ esac
 }
 
 func fixtureRunner() Runner {
-	return Runner{Exe: fixtureExe}
+	return Runner{Exe: fixtureExe, Prefix: []string{fixtureTestdata}}
+}
+
+func TestRunnerFixtureAcceptsLiteralPaths(t *testing.T) {
+	td := filepath.Join(t.TempDir(), "$FORKLAB_TESTDATA ' \" ` \\")
+	if err := os.Symlink(fixtureTestdata, td); err != nil {
+		t.Fatal(err)
+	}
+	r := fixtureRunner()
+	r.Prefix = []string{td}
+	if result := r.Run(t.Context(), Command{"node", "list"}); result.Err != nil {
+		t.Fatal(result.Err)
+	}
 }
 
 func TestRunDecodesEnvelopes(t *testing.T) {

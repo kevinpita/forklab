@@ -12,16 +12,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func writeNewOrForceFile(path string, data []byte, force bool, label string) error {
+func writeNewOrForceFile(path string, data []byte, force bool, label string, createMode os.FileMode) error {
 	if force {
 		f, err := os.CreateTemp(filepath.Dir(path), "."+label+"-*")
 		if err != nil {
 			return err
 		}
 		defer func() { _ = f.Close(); _ = os.Remove(f.Name()) }()
-		if err := f.Chmod(0o644); err != nil {
-			return err
-		}
 		if _, err := f.Write(data); err != nil {
 			return err
 		}
@@ -30,7 +27,7 @@ func writeNewOrForceFile(path string, data []byte, force bool, label string) err
 		}
 		return os.Rename(f.Name(), path)
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, createMode)
 	if err != nil {
 		return fmt.Errorf("save %s: %w (use --force to overwrite)", label, err)
 	}

@@ -14,6 +14,7 @@ func TestProposalWriteOfflineNoClobberAndValidation(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("%d %s %s", code, out, stderr)
 	}
+	assertPrivateFile(t, path)
 	before, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(before), "9007199254740993") {
 		t.Fatalf("%s %v", before, err)
@@ -34,6 +35,7 @@ func TestProposalWriteOfflineNoClobberAndValidation(t *testing.T) {
 	if code, _, _ := run("gov", "write", path, "--document", replacement, "--force"); code != 0 {
 		t.Fatal("force failed")
 	}
+	assertPrivateFile(t, path)
 	after, _ := os.ReadFile(path)
 	if !strings.Contains(string(after), "Changed") {
 		t.Fatal(string(after))

@@ -36,6 +36,7 @@ func fakeNode(args []string) int {
 	crashCode := fs.Int("crash-code", 3, "exit code on SIGUSR1")
 	halt := fs.String("halt", "", "plans to halt on, as name:height, comma separated")
 	haltDelay := fs.Duration("halt-delay", 0, "how long after starting to halt")
+	haltTrigger := fs.String("halt-trigger", "", "wait for this file before scheduling the halt")
 	haltStay := fs.Bool("halt-stay", false, "keep running after the halt")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -44,6 +45,7 @@ func fakeNode(args []string) int {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGUSR1)
 	var haltAt <-chan time.Time
+	var trigger string
 	var name, height string
 	plans := strings.Split(*halt, ",")
 	next := 0
@@ -54,7 +56,11 @@ func fakeNode(args []string) int {
 	}
 	if *halt != "" && next < len(plans) {
 		name, height, _ = strings.Cut(plans[next], ":")
-		haltAt = time.After(*haltDelay)
+		if *haltTrigger == "" {
+			haltAt = time.After(*haltDelay)
+		} else {
+			trigger = *haltTrigger
+		}
 	}
 	tick := time.NewTicker(50 * time.Millisecond)
 	for i := 0; ; i++ {
@@ -69,6 +75,12 @@ func fakeNode(args []string) int {
 			}
 			haltAt = nil
 		case <-tick.C:
+			if trigger != "" {
+				if _, err := os.Stat(trigger); err == nil {
+					haltAt = time.After(*haltDelay)
+					trigger = ""
+				}
+			}
 			fmt.Printf("tick %d\n", i)
 		case sig := <-sigs:
 			switch {

@@ -50,7 +50,7 @@ func newRunbookWriteCmd(a *app) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if err := writeNewOrForceFile(args[0], data, force, "runbook"); err != nil {
+		if err := writeNewOrForceFile(args[0], data, force, "runbook", 0o644); err != nil {
 			return err
 		}
 		return a.print(cmd, runbookValidation{Name: d.Name, Steps: len(d.Steps)})

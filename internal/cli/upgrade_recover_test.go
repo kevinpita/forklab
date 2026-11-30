@@ -204,9 +204,14 @@ func TestDelayedRetryExitRetainsOriginalTargetsAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := cfg.Profile.Binaries["2.0.0"].Path
+	fail := bin + ".fail"
 	script := `#!/bin/sh
 if [ "$1" = version ]; then echo 2.0.0; exit; fi
-sleep 0.3
+for i in $(seq 1 100); do
+  [ ! -f "$0.fail" ] || break
+  sleep 0.05
+done
+if [ ! -f "$0.fail" ]; then echo 'no recovery status request'; exit 2; fi
 echo 'error during handshake: delayed migration failure'
 exit 1
 `
@@ -214,6 +219,9 @@ exit 1
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := os.WriteFile(fail, nil, 0o600); err != nil {
+			t.Error(err)
+		}
 		_, _ = fmt.Fprint(w, `{"result":{"sync_info":{"latest_block_height":"49"}}}`)
 	}))
 	defer srv.Close()
@@ -223,7 +231,7 @@ exit 1
 	}
 	started := time.Now()
 	code, out, stderr := run("upgrade", "recover", "--version", "2.0.0", "--lab", dir, "--json")
-	if code == 0 || !strings.Contains(out, "delayed migration failure") {
+	if code == 0 || !strings.Contains(out, "recovery remains pending") || !strings.Contains(out, "delayed migration failure") {
 		t.Fatalf("code %d: %s %s", code, out, stderr)
 	}
 	if time.Since(started) > 10*time.Second {

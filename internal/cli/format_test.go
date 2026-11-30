@@ -58,22 +58,29 @@ func TestProgressFlags(t *testing.T) {
 
 func TestWriteNewOrForceFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "item.yaml")
-	if err := writeNewOrForceFile(path, []byte("first\n"), false, "runbook"); err != nil {
+	if err := writeNewOrForceFile(path, []byte("first\n"), false, "runbook", 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeNewOrForceFile(path, []byte("second\n"), false, "runbook"); err == nil || !strings.Contains(err.Error(), "save runbook:") {
+	if err := writeNewOrForceFile(path, []byte("second\n"), false, "runbook", 0o644); err == nil || !strings.Contains(err.Error(), "save runbook:") {
 		t.Fatalf("overwrite without force: err = %v", err)
 	}
-	if err := writeNewOrForceFile(path, []byte("second\n"), true, "runbook"); err != nil {
+	if err := writeNewOrForceFile(path, []byte("second\n"), true, "runbook", 0o644); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != "second\n" {
 		t.Fatalf("content = %q (%v), want second", data, err)
 	}
+}
+
+func assertPrivateFile(t *testing.T, path string) {
+	t.Helper()
 	fi, err := os.Stat(path)
-	if err != nil || fi.Mode().Perm() != 0o644 {
-		t.Fatalf("mode = %o (%v), want 644", fi.Mode().Perm(), err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := fi.Mode().Perm(); mode&^0o600 != 0 {
+		t.Errorf("%s: mode = %03o, want at most 600", path, mode)
 	}
 }
 

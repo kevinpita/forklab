@@ -28,7 +28,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	fakeInPlaceNodeBin = filepath.Join(binDir, "fakenode")
-	build := exec.Command("go", "build", "-o", fakeInPlaceNodeBin, "./testdata/fakenode")
+	build := exec.Command("go", "build", "-race=false", "-o", fakeInPlaceNodeBin, "./testdata/fakenode")
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
 		_ = os.RemoveAll(binDir)

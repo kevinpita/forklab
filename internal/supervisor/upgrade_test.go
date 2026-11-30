@@ -222,7 +222,8 @@ func TestUpgradeRegisteredAfterTheHaltSwapsAndClearing(t *testing.T) {
 func TestUpgradeFinishesUnderANewSupervisorAfterKill9(t *testing.T) {
 	h := newHarness(t)
 	versions := h.versionLog()
-	l := h.lab(1, "--halt", "v2:50", "--halt-delay", "400ms")
+	trigger := filepath.Join(t.TempDir(), "halt")
+	l := h.lab(1, "--halt", "v2:50", "--halt-trigger", trigger)
 	v2 := upgradedBinary(t)
 	c := h.up(l)
 	if _, err := c.SetUpgrade(&supervisor.Upgrade{Name: "v2", Height: 50, Version: "2.0.0", Binary: v2, AutoSwap: true}); err != nil {
@@ -230,8 +231,13 @@ func TestUpgradeFinishesUnderANewSupervisorAfterKill9(t *testing.T) {
 	}
 	mustStart(t, c, l, supervisor.All)
 	old := supervisorPid(t, l)
-	_ = syscall.Kill(old, syscall.SIGKILL)
+	if err := syscall.Kill(old, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
 	waitFor(t, "old supervisor to die", func() bool { return !alive(old) })
+	if err := os.WriteFile(trigger, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	waitFor(t, "node to halt unsupervised", func() bool {
 		live, err := supervisor.LiveNodes(l.dir)
 		return err == nil && len(live) == 0 && strings.Contains(logOf(l, 0), "NEEDED at height")
