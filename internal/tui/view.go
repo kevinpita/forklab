@@ -563,7 +563,6 @@ func (m *Model) footer() string {
 	return strings.TrimPrefix(out, " ") + "  … " + help
 }
 
-// overlay splices the modal into the middle of body.
 func overlay(body, modal []string, w int) []string {
 	if len(body) == 0 {
 		return body
@@ -586,7 +585,6 @@ func overlay(body, modal []string, w int) []string {
 	return out
 }
 
-// modal frames lines in a box sized to the screen.
 func (m *Model) modal(title, right string, lines []string, want int) []string {
 	w := min(want, m.w-2)
 	h := min(len(lines)+2, max(m.bodyH(), 0))

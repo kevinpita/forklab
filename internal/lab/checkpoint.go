@@ -332,7 +332,6 @@ func SaveCheckpoint(dir, name string, replace bool) (Checkpoint, error) {
 	return cp, os.Rename(partial, dst)
 }
 
-// GetCheckpoint reads the checkpoint named name of the lab in dir.
 func GetCheckpoint(dir, name string) (Checkpoint, error) {
 	if err := CheckCheckpointName(name); err != nil {
 		return Checkpoint{}, err

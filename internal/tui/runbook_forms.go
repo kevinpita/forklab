@@ -84,7 +84,6 @@ var (
 	nodeFields    = []stepField{{form: "node_action", key: "action"}, {form: "node_target", key: "target"}, {form: "node_binary", key: "binary"}, {form: "node_version", key: "version"}}
 )
 
-// loadStepFields fills the form values from a step's action map.
 func loadStepFields(initial values, action any, fields []stepField) {
 	m, _ := action.(map[string]any)
 	for _, f := range fields {
@@ -102,7 +101,6 @@ func loadStepFields(initial values, action any, fields []stepField) {
 	}
 }
 
-// buildStepFields turns the filled form values into a step's action map.
 func buildStepFields(v values, fields []stepField) (map[string]any, error) {
 	out := map[string]any{}
 	for _, f := range fields {

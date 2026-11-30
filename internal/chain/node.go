@@ -108,7 +108,6 @@ func (c *Client) Validators(ctx context.Context, height int64) ([]Validator, err
 	}
 }
 
-// Peer is one connected peer.
 type Peer struct {
 	ID       string
 	Moniker  string
@@ -122,7 +121,6 @@ type NetInfo struct {
 	Peers     []Peer
 }
 
-// NetInfo fetches /net_info.
 func (c *Client) NetInfo(ctx context.Context) (NetInfo, error) {
 	var r struct {
 		Listening bool `json:"listening"`

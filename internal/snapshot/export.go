@@ -19,7 +19,6 @@ import (
 	"github.com/kevinpita/forklab/internal/progress"
 )
 
-// ExportInput drives Export.
 type ExportInput struct {
 	Reporter progress.Reporter
 	// Archive is the snapshot archive, as returned by Fetch.
@@ -41,7 +40,6 @@ type ExportInput struct {
 	Log io.Writer
 }
 
-// Exported is the result of Export.
 type Exported struct {
 	// Path is the exported genesis JSON.
 	Path string

@@ -20,7 +20,6 @@ type Genesis struct {
 	appState map[string]json.RawMessage
 }
 
-// Parse decodes a genesis file.
 func Parse(data []byte) (*Genesis, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil {
@@ -96,7 +95,6 @@ func (g *Genesis) InitialHeight() (*big.Int, error) {
 	return parseInt(n.String())
 }
 
-// BondDenom returns the staking bond denom.
 func (g *Genesis) BondDenom() (string, error) {
 	st, err := g.module("staking")
 	if err != nil {
@@ -172,7 +170,6 @@ func requireSameContent(mirror, src json.RawMessage) error {
 
 type jsonObject map[string]json.RawMessage
 
-// module decodes one app_state module.
 func (g *Genesis) module(name string) (jsonObject, error) {
 	raw, ok := g.appState[name]
 	if !ok {

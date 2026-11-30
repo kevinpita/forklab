@@ -29,7 +29,6 @@ type GovDelegator struct {
 	Amount  *big.Int
 }
 
-// TakeoverInput drives Takeover.
 type TakeoverInput struct {
 	// Validators are the lab nodes; node i takes over the i-th largest bonded
 	// validator.
@@ -52,7 +51,6 @@ type ChosenValidator struct {
 	Power    *big.Int
 }
 
-// TakeoverReport summarizes what Takeover did.
 type TakeoverReport struct {
 	PowerReduction *big.Int
 	BondDenom      string
@@ -70,8 +68,6 @@ const (
 	statusBonded        = "BOND_STATUS_BONDED"
 )
 
-// wire shapes read or written in staking, slashing, distribution, and the
-// CometBFT validator set.
 type (
 	consensusPubKeyJSON struct {
 		Type string `json:"@type"`

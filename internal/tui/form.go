@@ -474,8 +474,6 @@ func (f *form) sync(run func(Command) tea.Cmd) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// Model side
-
 func (m *Model) openForm(spec *formSpec) tea.Cmd {
 	m.formSeq++
 	m.form = newForm(m.th, m.formSeq, spec)
@@ -523,7 +521,6 @@ func (m *Model) applyFormOptions(msg formOptionsMsg) tea.Cmd {
 	return m.syncForm()
 }
 
-// formKey types into the focused text field.
 func (m *Model) formKey(msg tea.Msg) tea.Cmd {
 	f := m.form
 	fl := f.focused()
@@ -600,7 +597,6 @@ func (m *Model) closeForm() tea.Cmd {
 	return nil
 }
 
-// formDone routes a finished command to the form that ran it.
 func (m *Model) formDone(msg actionMsg) {
 	res := msg.res
 	f := m.form
@@ -646,8 +642,6 @@ func formOnAdjustable(m *Model) bool {
 	fl := m.form.focused()
 	return fl != nil && (fl.kind == fieldNumber || fl.kind == fieldSelect || fl.kind == fieldToggle)
 }
-
-// View
 
 // formLabelW fits the longest label, 14 cells, a space, and the marker.
 const formLabelW = 17

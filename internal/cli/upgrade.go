@@ -818,7 +818,6 @@ func allSwapped(nodes []supervisor.NodeStatus) bool {
 	})
 }
 
-// minDeposit is the chain's minimum deposit for a proposal.
 func minDeposit(ctx context.Context, c chain.CLI, expedited bool) (string, error) {
 	params, err := c.GovParams(ctx)
 	if err != nil {

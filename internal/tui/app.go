@@ -234,7 +234,6 @@ func (m *Model) chainSilent() bool {
 	return !m.quietSince.IsZero() && time.Since(m.quietSince) > startGrace && m.streams[streamStatus].err != nil
 }
 
-// labStarting is true while a lab up runs.
 func (m *Model) labStarting() bool {
 	for _, r := range m.running {
 		if isLabUp(r.cmd) {
@@ -568,7 +567,6 @@ func (m *Model) exec(c Command, show bool, owner int) tea.Cmd {
 	return m.start(id, c, show, owner)
 }
 
-// start launches c as action id.
 func (m *Model) start(id int, c Command, show bool, owner int) tea.Cmd {
 	m.running = append(m.running, runningCmd{id: id, form: owner, cmd: c, at: time.Now()})
 	// Actions outlive a canceled context so a quit never kills one half done.
@@ -681,7 +679,6 @@ func (m *Model) load(k loadKind, c Command) tea.Cmd {
 	return func() tea.Msg { return resultMsg{kind: k, seq: seq, res: run.Run(ctx, c)} }
 }
 
-// due reports whether k was last loaded more than every ago.
 func (m *Model) due(k loadKind, every time.Duration) bool {
 	return time.Since(m.loads[k].at) >= every
 }
@@ -1058,7 +1055,6 @@ func (m *Model) chainDown(k streamKind) {
 	}
 }
 
-// clearLoad forgets the data of a failed query.
 func (m *Model) clearLoad(k loadKind) {
 	switch k {
 	case loadNodes:

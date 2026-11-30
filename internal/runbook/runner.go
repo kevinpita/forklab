@@ -159,7 +159,6 @@ func renderArgs(args []string, values map[string]any) ([]string, error) {
 	return out, nil
 }
 
-// renderInto renders each field in place.
 func renderInto(values map[string]any, fields ...*string) error {
 	for _, f := range fields {
 		v, err := render(*f, values)

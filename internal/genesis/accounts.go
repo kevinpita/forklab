@@ -9,7 +9,6 @@ import (
 	"strings"
 )
 
-// Coin is one denomination amount.
 type Coin struct {
 	Denom  string
 	Amount *big.Int
@@ -21,7 +20,6 @@ type Account struct {
 	Balances []Coin
 }
 
-// wire shapes of the auth and bank entries this package writes or reads.
 type (
 	coinJSON struct {
 		Denom  string `json:"denom"`

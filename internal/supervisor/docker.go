@@ -44,8 +44,6 @@ type Container struct {
 	Publish []string `json:"publish,omitempty"`
 }
 
-// ContainerName and NetworkName are what a lab's containers and network
-// are called.
 func ContainerName(labName, node string) string { return "forklab-" + labName + "-" + node }
 func NetworkName(labName string) string         { return "forklab-" + labName }
 
@@ -470,7 +468,6 @@ const containerScript = `d=$(HOME=/tmp/.forklab-probe "$FORKLAB_BIN" --help 2>/d
 if [ -n "$d" ] && [ ! -e "$HOME/$d" ]; then ln -s "$FORKLAB_NODE_HOME" "$HOME/$d"; fi
 exec "$0" "$@" >>"$FORKLAB_NODE_LOG" 2>&1`
 
-// runArgs is the docker run command line of spec's node in image.
 func runArgs(spec NodeSpec, rootless bool, image string) []string {
 	c := spec.Container
 	labDir := labDirOf(spec)

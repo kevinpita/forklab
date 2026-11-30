@@ -180,7 +180,6 @@ func (b binding) shown(chord string) binding {
 	return b
 }
 
-// footerKey is the key label the footer shows.
 func (b binding) footerKey() string {
 	if b.chord != "" {
 		return b.chord
@@ -648,7 +647,6 @@ func (m *Model) activeCommands() []binding {
 	return out
 }
 
-// panelOf is the panel whose scope sc is.
 func panelOf(sc scope) (panelID, bool) {
 	for p, spec := range panels {
 		if s, ok := spec.scope(); ok && s == sc {

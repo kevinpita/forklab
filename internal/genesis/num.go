@@ -45,7 +45,6 @@ func intToDec(n *big.Int) *big.Int {
 	return new(big.Int).Mul(n, decUnit)
 }
 
-// ceilDiv returns a/b rounded up.
 func ceilDiv(a, b *big.Int) *big.Int {
 	q, r := new(big.Int).QuoRem(a, b, new(big.Int))
 	if r.Sign() > 0 {

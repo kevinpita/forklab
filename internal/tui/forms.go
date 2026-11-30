@@ -32,8 +32,8 @@ type profileDoc struct {
 	Snapshots map[string]string         `json:"snapshots"`
 }
 
-// scalar is the flag of each single-value profile field, and its value in
-// a document. The flag name is the field key.
+// profileScalars maps each single-value profile flag to its label and getter.
+// The flag name is the field key.
 var profileScalars = []struct {
 	flag, label string
 	get         func(profileDoc) string
@@ -108,8 +108,6 @@ func versionOptions(d profileDoc, running []string, kinds ...string) []option {
 	return opts
 }
 
-// Sources
-
 var profilesSource = &source{
 	cmd: func(values) Command { return Command{"profile", "list"} },
 	parse: func(data json.RawMessage, _ values) ([]option, error) {
@@ -125,8 +123,6 @@ var profilesSource = &source{
 	},
 }
 
-// profileVersions lists the binary versions of the profile the field key
-// names, newest first. oldestFirst reverses that, so a new lab starts on the
 type profileShowEnvelope struct {
 	Profile profileDoc `json:"profile"`
 }
@@ -139,6 +135,8 @@ func decodeProfileShow(data json.RawMessage) (profileDoc, error) {
 	return p.Profile, nil
 }
 
+// profileVersions lists the binary versions of the profile the field key
+// names, newest first. oldestFirst reverses that, so a new lab starts on the
 // version an upgrade rehearsal upgrades from.
 func profileVersions(key string, oldestFirst bool, kinds ...string) *source {
 	return &source{
@@ -288,7 +286,6 @@ func shortAddr(a string) string {
 	return a[:12] + "…" + a[len(a)-6:]
 }
 
-// denomsSource lists the denoms the sending key holds.
 var denomsSource = &source{
 	cmd: func(values) Command { return Command{"account", "list"} },
 	parse: func(data json.RawMessage, v values) ([]option, error) {
@@ -356,8 +353,6 @@ var nodesSource = &source{
 	},
 }
 
-// Checks
-
 func has(key string, want ...string) func(values) bool {
 	return func(v values) bool { return slices.Contains(want, v[key]) }
 }
@@ -379,8 +374,6 @@ func checkDigits(s string, _ values) string {
 	}
 	return ""
 }
-
-// Forms
 
 // labCreateSpec is the lab create form; wizard asks one question at a time
 // in the order a first-time user thinks about a lab.
@@ -908,7 +901,6 @@ func checkpointSaveSpec(m *Model) *formSpec {
 	}}
 }
 
-// checkpointSpec restores or deletes one of the selected lab's checkpoints.
 func checkpointSpec(verb string) func(*Model) *formSpec {
 	return func(m *Model) *formSpec {
 		l, _ := m.selectedLab()

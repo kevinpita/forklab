@@ -145,7 +145,6 @@ func (e labEnv) cli(i int) chain.CLI {
 	}
 }
 
-// liveCLI is cli for the first live node.
 func (e labEnv) liveCLI(ctx context.Context) (chain.CLI, *chain.Client, error) {
 	i, err := e.live(ctx)
 	if err != nil {
@@ -154,7 +153,6 @@ func (e labEnv) liveCLI(ctx context.Context) (chain.CLI, *chain.Client, error) {
 	return e.cli(i), e.clients[i], nil
 }
 
-// account finds a lab key by name.
 func (e labEnv) account(name string) (lab.Account, bool) {
 	for _, a := range e.cfg.Accounts {
 		if a.Name == name {

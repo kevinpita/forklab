@@ -210,7 +210,6 @@ func (s Store) write(d Document, publish func(oldpath, newpath string) error) (E
 	return Entry{Origin: OriginUser, Path: path, Doc: d, Profile: p}, nil
 }
 
-// HasUser reports whether a user profile named name exists.
 func (s Store) HasUser(name string) bool {
 	_, err := os.Stat(s.path(name))
 	return err == nil
@@ -233,7 +232,6 @@ func (s Store) Delete(name string) (path string, err error) {
 	return path, err
 }
 
-// IsBuiltin reports whether a built-in profile named name exists.
 func IsBuiltin(name string) bool {
 	_, err := builtinFS.ReadFile("builtin/" + name + ".yaml")
 	return err == nil

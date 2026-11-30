@@ -73,7 +73,6 @@ const (
 // Cosmovisor records that the lab's nodes run under cosmovisor, which then
 // switches binaries at an upgrade.
 type Cosmovisor struct {
-	// Path is the cosmovisor binary.
 	Path string `yaml:"path" json:"path"`
 	// Download makes cosmovisor fetch an upgrade binary from the links in
 	// the plan info; forklab then places none.
@@ -86,11 +85,10 @@ type Fork struct {
 	Source string `yaml:"source" json:"source"`
 	// Archive is the cached snapshot archive.
 	Archive string `yaml:"archive" json:"archive"`
-	// Height is the exported block height, which the lab continues from.
-	// For a fork in place it is the height the lab was created at.
+	// Height is the exported block height, the height an in-place fork was
+	// created at, or the last canonical height before a rehearsal anchor.
 	Height int64 `yaml:"height" json:"height"`
-	// Method is ForkInPlace for a fork without a genesis export, and
-	// empty for the export method.
+	// Method is ForkInPlace, ForkRehearsal, or empty for the export method.
 	Method    string    `yaml:"method,omitempty" json:"method,omitempty"`
 	AppHash   string    `yaml:"app_hash,omitempty" json:"app_hash,omitempty"`
 	FirstTime time.Time `yaml:"first_time,omitempty" json:"first_time,omitzero"`
@@ -179,7 +177,6 @@ func portIn(ports []Port, key string) int {
 // RPCPort is the node's CometBFT RPC port.
 func (n Node) RPCPort() int { return portIn(n.Ports, "rpc.laddr") }
 
-// Get loads the lab named name.
 func (l Labs) Get(name string) (Config, string, error) {
 	dir, err := l.Path(name)
 	if err != nil {

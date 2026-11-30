@@ -25,7 +25,6 @@ import (
 	"github.com/kevinpita/forklab/internal/supervisor"
 )
 
-// CreateInput describes a lab to build.
 type CreateInput struct {
 	Reporter progress.Reporter
 	// Warn receives warnings as text lines. May be nil.
@@ -67,10 +66,9 @@ type ForkInput struct {
 	// binary, returning the archive and the exported genesis path. It runs
 	// after Binary, since it may download and export gigabytes.
 	Export func(ctx context.Context, bin string) (archive, exported string, err error)
-	// InPlace, when set, selects the fork in place: there is no export, and
-	// the profile's in_place command rewrites the snapshot instead. It
-	// fetches the snapshot and extracts its data into the node home, and
-	// returns the archive.
+	// InPlace, when set, fetches the snapshot and extracts its data into the
+	// node home without exporting genesis, returning the archive. Used by
+	// both in-place and rehearsal forks.
 	InPlace   func(ctx context.Context, home string) (archive string, err error)
 	Rehearsal *RehearsalInput
 }
@@ -91,7 +89,7 @@ func pow10(n int64) *big.Int { return new(big.Int).Exp(big.NewInt(10), big.NewIn
 
 const partialSuffix = ".partial"
 
-// Create builds a fresh lab in <labs>/<name>.partial and renames it into
+// Create builds a lab in <labs>/<name>.partial and renames it into
 // place once complete, so <labs>/<name> exists only as a whole lab. A
 // failed build leaves the partial directory and its create.log for
 // inspection; the next Create of that name starts over.
@@ -524,7 +522,6 @@ func (b *builder) finish(c *Config) error {
 	return b.save(*c)
 }
 
-// save writes the supervisor's node specs and lab.yaml.
 func (b *builder) save(c Config) error {
 	b.in.Reporter.Emit("lab.save", "Saving lab configuration", progress.Started)
 	if err := supervisor.SaveNodes(b.partial, b.nodeSpecs(c.Nodes)); err != nil {

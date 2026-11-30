@@ -39,7 +39,6 @@ type runtime interface {
 	reap(spec NodeSpec)
 }
 
-// runtimeOf returns the runtime that runs spec's node.
 func runtimeOf(spec NodeSpec) runtime {
 	if spec.Container != nil {
 		return dockerRuntime{}

@@ -25,6 +25,7 @@ import (
 // The fork methods. ForkExport exports the snapshot's state to a genesis
 // that every node replays; it is what a Fork without a Method used.
 // ForkInPlace has the chain binary rewrite the snapshot's databases.
+// ForkRehearsal rewrites the databases offline behind a synthetic anchor.
 const (
 	ForkExport    = "export"
 	ForkInPlace   = "in-place"
@@ -34,7 +35,8 @@ const (
 // ErrNoReplay means the lab has no genesis its nodes could replay.
 var ErrNoReplay = errors.New("the lab was forked in place and has no genesis to replay: delete it and create it again")
 
-// InPlace reports whether the lab was forked in place.
+// InPlace reports whether the lab was forked without a genesis export
+// (ForkInPlace or ForkRehearsal).
 func (c Config) InPlace() bool {
 	return c.Fork != nil && (c.Fork.Method == ForkInPlace || c.Fork.Method == ForkRehearsal)
 }
@@ -225,7 +227,6 @@ func (b *builder) operatorAddress(key string) (string, error) {
 	return addr, nil
 }
 
-// inPlaceNode is the running in-place command.
 type inPlaceNode struct {
 	cmd     *exec.Cmd
 	exited  chan struct{}
@@ -258,12 +259,11 @@ func (b *builder) startInPlace(args []string, secret string) (*inPlaceNode, erro
 	return n, nil
 }
 
-// committed waits until the node has committed a block after the first
-// height it reports: the command's changes to the state are on disk only
-// from that commit on. It returns the node's status then.
-// inPlacePollInterval is how often committed polls the node's RPC for blocks.
 var inPlacePollInterval = 500 * time.Millisecond
 
+// committed waits until the node has committed two blocks after the first
+// height it reports: the command's changes to the state are on disk only
+// from that commit on. It returns the node's status then.
 func (n *inPlaceNode) committed(ctx context.Context, rpc *chain.Client) (chain.Status, error) {
 	first := int64(0)
 	for {

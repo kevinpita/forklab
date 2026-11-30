@@ -27,7 +27,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	// Find [rpc] section's laddr.
 	text := string(data)
 	if idx := strings.Index(text, "[rpc]"); idx >= 0 {
 		text = text[idx:]

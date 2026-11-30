@@ -306,7 +306,6 @@ func newGovVoteCmd(a *app, ref *string) *cobra.Command {
 	return cmd
 }
 
-// castVotes votes option on proposal id from each of the lab keys in from.
 func castVotes(ctx context.Context, e labEnv, id uint64, option string, from []string) ([]voteResult, error) {
 	from = dedupe(from)
 	for _, k := range from {

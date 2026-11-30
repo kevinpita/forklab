@@ -88,7 +88,7 @@ type Options struct {
 	// acceptance is stored, so later calls without NoVerify reuse the binary
 	// until its file changes; this holds for path sources too.
 	NoVerify bool
-	// Rebuild ignores a cached git or src build and builds again.
+	// Rebuild bypasses the cache and resolves or builds the binary again.
 	Rebuild bool
 	// Progress receives downloaded and total bytes; total is -1 when unknown.
 	Progress func(done, total int64)

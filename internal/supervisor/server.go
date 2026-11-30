@@ -486,8 +486,8 @@ func formatExitCode(code *int) any {
 	return *code
 }
 
-// saveNodes persists binary changes so the next supervisor restarts nodes
-// with the same binaries.
+// saveNodes persists binary and argument changes so the next supervisor
+// restarts nodes with the same settings.
 func (s *supervisor) saveNodes() error {
 	s.saveMu.Lock()
 	defer s.saveMu.Unlock()

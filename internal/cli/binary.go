@@ -163,7 +163,6 @@ func resolveBinary(ctx context.Context, a *app, stderr io.Writer, p profile.Prof
 	return b, err
 }
 
-// cosmovisorBin checks the path given as --cosmovisor-bin.
 func cosmovisorBin(path string) (string, error) {
 	path, err := paths.UserPath(path)
 	if err != nil {

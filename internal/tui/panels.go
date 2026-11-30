@@ -131,8 +131,6 @@ func countSummary(n func(*Model) int) func(*Model) string {
 	}
 }
 
-// Nodes
-
 func (m *Model) nodeState(n nodeInfo) (string, lipgloss.Style, string) {
 	for _, u := range m.upgradeNodes() {
 		if u.Name == n.Name && u.Phase != "" && u.Phase != "swapped" {
@@ -303,8 +301,6 @@ func colorLog(th Theme, line string) string {
 	return th.Dim.Render(fields[0]) + " " + lvl.Render(fields[1]) + " " + th.Text.Render(msg) + th.Dim.Render(kvs)
 }
 
-// Consensus
-
 func voteMark(th Theme, v vote) string {
 	switch v.Kind {
 	case "block":
@@ -418,8 +414,6 @@ func voteCell(th Theme, v vote) string {
 	}
 	return padRight(s, 16)
 }
-
-// Proposals
 
 func (m *Model) sortedProposals() []proposal {
 	out := slices.Clone(m.proposals)
@@ -536,8 +530,6 @@ func proposalMain(m *Model, w, _ int) mainView {
 	lines = append(lines, wrapped...)
 	return mainView{title: fmt.Sprintf("Proposal #%d", p.ID), right: st.Render(label), lines: lines}
 }
-
-// Upgrades
 
 func upgradeRows(m *Model) []listRow {
 	var rows []listRow
@@ -679,8 +671,6 @@ func upgradeMain(m *Model, width, _ int) mainView {
 	return mainView{title: "Upgrades", right: th.Dim.Render(upgradeSummary(m)), lines: lines}
 }
 
-// Accounts
-
 func accountRows(m *Model) []listRow {
 	rows := make([]listRow, 0, len(m.accounts))
 	for _, a := range m.accounts {
@@ -713,8 +703,6 @@ func accountMain(m *Model, _, _ int) mainView {
 	}
 	return mainView{title: "Accounts", right: th.Dim.Render(fmt.Sprintf("%d accounts", len(m.accounts))), lines: lines}
 }
-
-// Labs
 
 func labRows(m *Model) []listRow {
 	rows := make([]listRow, 0, len(m.labs))
@@ -794,8 +782,6 @@ func labMain(m *Model, _, _ int) mainView {
 	}
 	return mainView{title: "Lab " + l.Name, right: state, lines: lines}
 }
-
-// Profiles
 
 func profileRows(m *Model) []listRow {
 	rows := make([]listRow, 0, len(m.profiles))
@@ -878,8 +864,6 @@ func renderTree(th Theme, raw json.RawMessage) []string {
 	return lines
 }
 
-// Binaries
-
 func binaryRows(m *Model) []listRow {
 	rows := make([]listRow, 0, len(m.binaries))
 	for _, b := range m.binaries {
@@ -951,8 +935,6 @@ func (m *Model) streamHint(k streamKind) []string {
 	}
 	return []string{m.th.Dim.Render("waiting for the chain…")}
 }
-
-// formatting helpers
 
 func kv(th Theme, k, v string) string { return th.Key.Render(k) + " " + v }
 
