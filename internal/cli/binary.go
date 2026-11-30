@@ -153,7 +153,7 @@ func resolveBinary(ctx context.Context, a *app, stderr io.Writer, p profile.Prof
 	if err != nil {
 		return binary.Binary{}, err
 	}
-	bar := &progress{w: stderr, last: -1}
+	bar := &downloadBar{w: stderr, last: -1}
 	if !a.json && opts.Reporter == nil {
 		opts.Progress = bar.update
 		opts.BuildLog = stderr
@@ -227,14 +227,14 @@ func upgradeInfo(bin binary.Binary, download bool, goos string) (string, error) 
 	return string(data), err
 }
 
-// progress redraws one download line on w each whole percent, or each MiB
+// downloadBar redraws one download line on w each whole percent, or each MiB
 // when the size is unknown.
-type progress struct {
+type downloadBar struct {
 	w    io.Writer
 	last int64
 }
 
-func (p *progress) update(done, total int64) {
+func (p *downloadBar) update(done, total int64) {
 	const mib = 1 << 20
 	step := done / mib
 	if total > 0 {
@@ -274,7 +274,7 @@ func byteSizes(sizes ...int64) string {
 	return strings.Join(parts, "/") + " " + name
 }
 
-func (p *progress) end() {
+func (p *downloadBar) end() {
 	if p.last >= 0 {
 		_, _ = fmt.Fprintln(p.w)
 	}

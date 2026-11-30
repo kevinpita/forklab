@@ -791,7 +791,7 @@ func (m *Model) formTail(inner int) []string {
 		hints := []struct{ key, action string }{{"Enter", action}, {"Tab", "next"}, {"Shift+Tab", "back"}, {"Esc", "cancel"}}
 		if f.reviewing() {
 			hints[0].action = "run"
-			if labCreate(f.command()) {
+			if isLabCreate(f.command()) {
 				hints[0].action = "create lab"
 			}
 			hints = append(hints[:1], hints[2:]...)

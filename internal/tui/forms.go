@@ -858,7 +858,7 @@ func execSpec(*Model) *formSpec {
 	}
 }
 
-func recipeSpec(action string) func(*Model) *formSpec {
+func runbookSpec(action string) func(*Model) *formSpec {
 	return func(m *Model) *formSpec {
 		fields := []fieldSpec{
 			{key: "file", label: "YAML file", kind: fieldText, placeholder: "./my-test.yaml"},

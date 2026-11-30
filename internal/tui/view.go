@@ -55,8 +55,8 @@ func (m *Model) render() string {
 		body = overlay(body, m.formView(), m.w)
 	case overlayProposal:
 		body = overlay(body, m.proposalEditorView(), m.w)
-	case overlayRecipe:
-		body = overlay(body, m.recipeView(), m.w)
+	case overlayRunbook:
+		body = overlay(body, m.runbookView(), m.w)
 	}
 	lines = append(lines, body...)
 	lines = append(lines, m.statusLine(), m.footer())
@@ -622,8 +622,8 @@ func (m *Model) helpView() []string {
 	lines := m.helpLines()
 	off := min(m.helpOff, max(len(lines)-m.helpRoom(), 0))
 	title := panels[m.panel].title
-	if m.helpFrom == overlayRecipe {
-		title = scopeTitles[scopeRecipe]
+	if m.helpFrom == overlayRunbook {
+		title = scopeTitles[scopeRunbook]
 	}
 	return m.modal("Help · "+title, "j/k scroll · esc close", lines[off:], 64)
 }

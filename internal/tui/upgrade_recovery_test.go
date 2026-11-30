@@ -12,7 +12,7 @@ func failedUpgradeModel(t *testing.T) *Model {
 	t.Helper()
 	m := loadedModel(t, buildTheme("ansi", true))
 	m.setStatus(nil)
-	m.upgrade = &upgradeStatus{Lab: "demo", Pending: &pendingUpgrade{Name: "v2", Height: 40, Version: "2"}, Nodes: []upgradeNode{{Name: "node0", State: "exited", Phase: "swapped", Halt: &halt{Height: 40}, SwapError: "failed to unescrow funds"}}}
+	m.upgrade = &upgradeStatus{Lab: "demo", Pending: &upgradeRecord{Name: "v2", Height: 40, Version: "2"}, Nodes: []upgradeNode{{Name: "node0", State: "exited", Phase: "swapped", Halt: &halt{Height: 40}, SwapError: "failed to unescrow funds"}}}
 	return m
 }
 

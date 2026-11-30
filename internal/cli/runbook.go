@@ -20,15 +20,15 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// recipeRuntime runs recipe steps on a lab. app and stderr serve the steps
+// runbookRuntime runs runbook steps on a lab. app and stderr serve the steps
 // that resolve a binary.
-type recipeRuntime struct {
+type runbookRuntime struct {
 	env    labEnv
 	app    *app
 	stderr io.Writer
 }
 
-func (r recipeRuntime) WaitHeight(ctx context.Context, h int64) (int64, error) {
+func (r runbookRuntime) WaitHeight(ctx context.Context, h int64) (int64, error) {
 	if st, err := control.Load(r.env.dir); err != nil {
 		return 0, err
 	} else if st != nil && h > st.Height {
@@ -41,7 +41,7 @@ func (r recipeRuntime) WaitHeight(ctx context.Context, h int64) (int64, error) {
 	return r.env.clients[i].WaitAppHeight(ctx, h)
 }
 
-func (r recipeRuntime) Tx(ctx context.Context, from string, args []string) (runbook.Transaction, error) {
+func (r runbookRuntime) Tx(ctx context.Context, from string, args []string) (runbook.Transaction, error) {
 	if st, err := control.Load(r.env.dir); err != nil {
 		return runbook.Transaction{}, err
 	} else if st != nil {
@@ -69,7 +69,7 @@ func (r recipeRuntime) Tx(ctx context.Context, from string, args []string) (runb
 	return runbook.Transaction{Hash: hash}, err
 }
 
-func (r recipeRuntime) Query(ctx context.Context, args []string) (any, error) {
+func (r runbookRuntime) Query(ctx context.Context, args []string) (any, error) {
 	cli, _, err := r.env.liveCLI(ctx)
 	if err != nil {
 		return nil, err
@@ -85,7 +85,7 @@ func (r recipeRuntime) Query(ctx context.Context, args []string) (any, error) {
 	return out, err
 }
 
-func (r recipeRuntime) Store(ctx context.Context, request chain.StoreRequest) (any, error) {
+func (r runbookRuntime) Store(ctx context.Context, request chain.StoreRequest) (any, error) {
 	i, err := r.env.live(ctx)
 	if err != nil {
 		return nil, err
@@ -93,12 +93,12 @@ func (r recipeRuntime) Store(ctx context.Context, request chain.StoreRequest) (a
 	return r.env.clients[i].Store(ctx, request)
 }
 
-func (r recipeRuntime) controller(ctx context.Context) (control.Controller, error) {
+func (r runbookRuntime) controller(ctx context.Context) (control.Controller, error) {
 	sup, err := ensureSupervisor(ctx, r.env.dir)
 	return control.Controller{Dir: r.env.dir, Supervisor: sup, Clients: r.env.clients}, err
 }
 
-func (r recipeRuntime) Pause(ctx context.Context, h int64) (any, error) {
+func (r runbookRuntime) Pause(ctx context.Context, h int64) (any, error) {
 	c, err := r.controller(ctx)
 	if err != nil {
 		return nil, err
@@ -110,7 +110,7 @@ func (r recipeRuntime) Pause(ctx context.Context, h int64) (any, error) {
 	return map[string]any{"height": st.Height, "phase": st.Phase}, err
 }
 
-func (r recipeRuntime) WaitResumed(ctx context.Context) error {
+func (r runbookRuntime) WaitResumed(ctx context.Context) error {
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -129,7 +129,7 @@ func (r recipeRuntime) WaitResumed(ctx context.Context) error {
 	}
 }
 
-func (r recipeRuntime) Resume(ctx context.Context) error {
+func (r runbookRuntime) Resume(ctx context.Context) error {
 	c, err := r.controller(ctx)
 	if err != nil {
 		return err
@@ -139,13 +139,13 @@ func (r recipeRuntime) Resume(ctx context.Context) error {
 
 // reload reads the lab again after a step that can change node binaries,
 // so later steps use the binary the nodes run.
-func (r *recipeRuntime) reload() {
+func (r *runbookRuntime) reload() {
 	if e, err := openLab(r.env.dir); err == nil {
 		r.env = e
 	}
 }
 
-func (r *recipeRuntime) Upgrade(ctx context.Context, u runbook.Upgrade) (any, error) {
+func (r *runbookRuntime) Upgrade(ctx context.Context, u runbook.Upgrade) (any, error) {
 	v, err := schedule(ctx, r.app, r.stderr, r.env, u.Version, scheduleFlags{height: u.Height, in: u.In, noAutoSwap: u.NoAutoSwap, name: u.Name, expedited: u.Expedited, noWait: u.NoWait})
 	r.reload()
 	if v.Plan.Name == "" {
@@ -154,7 +154,7 @@ func (r *recipeRuntime) Upgrade(ctx context.Context, u runbook.Upgrade) (any, er
 	return v, err
 }
 
-func (r recipeRuntime) GovSubmit(ctx context.Context, g runbook.GovSubmit) (any, error) {
+func (r runbookRuntime) GovSubmit(ctx context.Context, g runbook.GovSubmit) (any, error) {
 	c, rpc, err := r.env.liveCLI(ctx)
 	if err != nil {
 		return nil, err
@@ -166,7 +166,7 @@ func (r recipeRuntime) GovSubmit(ctx context.Context, g runbook.GovSubmit) (any,
 	return v, err
 }
 
-func (r recipeRuntime) GovVote(ctx context.Context, id uint64, option string, from []string) (any, error) {
+func (r runbookRuntime) GovVote(ctx context.Context, id uint64, option string, from []string) (any, error) {
 	if len(from) == 0 {
 		from = []string{govKey}
 	}
@@ -174,7 +174,7 @@ func (r recipeRuntime) GovVote(ctx context.Context, id uint64, option string, fr
 	return map[string]any{"proposal_id": id, "votes": votes}, err
 }
 
-func (r *recipeRuntime) Node(ctx context.Context, n runbook.Node) (any, error) {
+func (r *runbookRuntime) Node(ctx context.Context, n runbook.Node) (any, error) {
 	nodes, err := controlNode(ctx, r.app, r.stderr, r.env.dir, nodeControl{action: n.Action, sel: n.Target, binary: n.Binary, version: n.Version, timeout: supervisor.DefaultStopTimeout})
 	r.reload()
 	return nodes, err
@@ -190,12 +190,12 @@ func readRunbook(path string) (runbook.Document, error) {
 	return d, output.Usage(err)
 }
 
-type recipeValidation struct {
+type runbookValidation struct {
 	Name  string `json:"name"`
 	Steps int    `json:"steps"`
 }
 
-func (v recipeValidation) WriteHuman(w io.Writer) error {
+func (v runbookValidation) WriteHuman(w io.Writer) error {
 	_, err := fmt.Fprintf(w, "valid runbook %s: %d steps\n", v.Name, v.Steps)
 	return err
 }
@@ -209,7 +209,7 @@ func newRunbookCmd(a *app) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return a.print(cmd, recipeValidation{Name: d.Name, Steps: len(d.Steps)})
+		return a.print(cmd, runbookValidation{Name: d.Name, Steps: len(d.Steps)})
 	}})
 	var reportPath string
 	var timeout time.Duration
@@ -242,7 +242,7 @@ func newRunbookCmd(a *app) *cobra.Command {
 			accounts[acc.Name] = map[string]any{"address": acc.Address}
 		}
 		values := map[string]any{"accounts": accounts, "chain_id": e.cfg.ChainID, "bond_denom": e.profile.BondDenom, "fee_denom": e.profile.FeeDenom}
-		rt := &recipeRuntime{env: e, app: a, stderr: cmd.ErrOrStderr()}
+		rt := &runbookRuntime{env: e, app: a, stderr: cmd.ErrOrStderr()}
 		env := func() []string {
 			return append(os.Environ(), "FORKLAB_LAB_DIR="+rt.env.dir, "FORKLAB_CHAIN_ID="+rt.env.cfg.ChainID, "FORKLAB_BINARY="+rt.env.bin)
 		}

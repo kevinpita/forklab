@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	taskprogress "github.com/kevinpita/forklab/internal/progress"
+	"github.com/kevinpita/forklab/internal/progress"
 )
 
 func TestLabProgressOptInKeepsFinalJSONSeparate(t *testing.T) {
@@ -38,15 +38,15 @@ func TestLabProgressOptInKeepsFinalJSONSeparate(t *testing.T) {
 	if code, _, stderr := run(humanArgs...); code == 0 || strings.Contains(stderr, "\r") || strings.Contains(stderr, "forking ") {
 		t.Fatalf("structured stderr mixed human output: %d %q", code, stderr)
 	}
-	var events []taskprogress.Event
+	var events []progress.Event
 	for _, line := range strings.Split(strings.TrimSpace(stderr), "\n") {
-		e, ok := taskprogress.Decode([]byte(line))
+		e, ok := progress.Decode([]byte(line))
 		if !ok {
 			t.Fatalf("non-progress stderr %q", line)
 		}
 		events = append(events, e)
 	}
-	if len(events) == 0 || events[len(events)-1].Phase != "lab.nodes" || events[len(events)-1].State != taskprogress.Started {
+	if len(events) == 0 || events[len(events)-1].Phase != "lab.nodes" || events[len(events)-1].State != progress.Started {
 		t.Fatalf("failed stage: %+v", events)
 	}
 	if code, stdout, _ := run(append(args, "--progress=pretty")...); code != 2 || !strings.Contains(stdout, "--progress must be json") {

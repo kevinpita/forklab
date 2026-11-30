@@ -22,7 +22,7 @@ import (
 	"github.com/kevinpita/forklab/internal/lab"
 	"github.com/kevinpita/forklab/internal/paths"
 	"github.com/kevinpita/forklab/internal/profile"
-	taskprogress "github.com/kevinpita/forklab/internal/progress"
+	"github.com/kevinpita/forklab/internal/progress"
 	"github.com/kevinpita/forklab/internal/snapshot"
 	"github.com/kevinpita/forklab/internal/supervisor"
 	"github.com/spf13/cobra"
@@ -239,7 +239,7 @@ func newLabCreateCmd(a *app) *cobra.Command {
 			}
 			if fork != "" {
 				vars := profile.Vars{Version: in.Version, OS: runtime.GOOS, Arch: runtime.GOARCH, ChainID: in.ChainID}
-				in.Reporter.Emit("snapshot.resolve", "Resolving snapshot source", taskprogress.Started)
+				in.Reporter.Emit("snapshot.resolve", "Resolving snapshot source", progress.Started)
 				src, err := forkSource(p, fork, vars)
 				if err != nil {
 					return output.Usage(err)
@@ -251,7 +251,7 @@ func newLabCreateCmd(a *app) *cobra.Command {
 				if err := snapshot.Reachable(cmd.Context(), nil, src, filepath.Join(root, "snapshots")); err != nil {
 					return err
 				}
-				in.Reporter.Emit("snapshot.resolve", "Snapshot source reachable", taskprogress.Completed)
+				in.Reporter.Emit("snapshot.resolve", "Snapshot source reachable", progress.Completed)
 				if !a.json && in.Reporter == nil {
 					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "forking %s as chain %s (from %s)\n", src, in.ChainID, chainIDSource)
 				}
@@ -447,8 +447,8 @@ func expand(ts []profile.Template, vars profile.Vars) []string {
 // fetchSnapshot downloads src into <root>/snapshots, or uses the cached or
 // local archive. Progress goes to stderr unless --json or a reporter is
 // set; log is where the step lines of what follows go, or nil.
-func fetchSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src string, report taskprogress.Reporter) (archive string, log io.Writer, err error) {
-	bar := &progress{w: stderr, last: -1}
+func fetchSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src string, report progress.Reporter) (archive string, log io.Writer, err error) {
+	bar := &downloadBar{w: stderr, last: -1}
 	var onProgress snapshot.Progress
 	if !a.json && report == nil {
 		log, onProgress = stderr, bar.update
@@ -465,7 +465,7 @@ func fetchSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src stri
 	} else {
 		message = "Using local snapshot archive"
 	}
-	report.Emit(phase, message, taskprogress.Started)
+	report.Emit(phase, message, progress.Started)
 	previous := onProgress
 	downloaded := false
 	archive, err = snapshot.Fetch(ctx, nil, src, snapshots, func(done, total int64) {
@@ -486,7 +486,7 @@ func fetchSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src stri
 			completed = "Snapshot downloaded"
 		}
 	}
-	report.Emit(phase, completed, taskprogress.Completed)
+	report.Emit(phase, completed, progress.Completed)
 	return archive, log, nil
 }
 
@@ -511,19 +511,19 @@ func exportSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src str
 
 // extractSnapshot downloads src into <root>/snapshots and extracts its
 // data directory into the node home, for a fork in place.
-func extractSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src, home string, report taskprogress.Reporter) (string, error) {
+func extractSnapshot(ctx context.Context, a *app, stderr io.Writer, root, src, home string, report progress.Reporter) (string, error) {
 	archive, log, err := fetchSnapshot(ctx, a, stderr, root, src, report)
 	if err != nil {
 		return "", err
 	}
-	report.Emit("snapshot.extract", "Extracting snapshot", taskprogress.Started)
+	report.Emit("snapshot.extract", "Extracting snapshot", progress.Started)
 	if log != nil {
 		_, _ = fmt.Fprintf(log, "extract %s into %s\n", archive, filepath.Join(home, "data"))
 	}
 	if _, err := snapshot.Extract(ctx, archive, home); err != nil {
 		return "", err
 	}
-	report.Emit("snapshot.extract", "Snapshot extracted", taskprogress.Completed)
+	report.Emit("snapshot.extract", "Snapshot extracted", progress.Completed)
 	return archive, nil
 }
 

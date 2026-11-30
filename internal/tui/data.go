@@ -158,7 +158,7 @@ type upgradeRecovery struct {
 	Targets []upgradeTarget `json:"targets"`
 }
 
-type pendingUpgrade struct {
+type upgradeRecord struct {
 	Previous   []upgradeTarget  `json:"previous"`
 	Recovery   *upgradeRecovery `json:"recovery"`
 	Name       string           `json:"name"`
@@ -186,12 +186,12 @@ type upgradeNode struct {
 }
 
 type upgradeStatus struct {
-	Lab       string          `json:"lab"`
-	Plan      *chainPlan      `json:"plan"`
-	Pending   *pendingUpgrade `json:"pending"`
-	Completed *pendingUpgrade `json:"completed"`
-	Nodes     []upgradeNode   `json:"nodes"`
-	Warnings  []string        `json:"warnings"`
+	Lab       string         `json:"lab"`
+	Plan      *chainPlan     `json:"plan"`
+	Pending   *upgradeRecord `json:"pending"`
+	Completed *upgradeRecord `json:"completed"`
+	Nodes     []upgradeNode  `json:"nodes"`
+	Warnings  []string       `json:"warnings"`
 }
 
 type account struct {

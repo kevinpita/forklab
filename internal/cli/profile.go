@@ -81,24 +81,24 @@ func (l profileList) WriteHuman(w io.Writer) error {
 	return tw.Flush()
 }
 
-type validView struct {
+type profileValidView struct {
 	Name   string `json:"name"`
 	Origin string `json:"origin"`
 	Path   string `json:"path,omitempty"`
 }
 
-func (v validView) WriteHuman(w io.Writer) error {
+func (v profileValidView) WriteHuman(w io.Writer) error {
 	_, err := fmt.Fprintf(w, "profile %s is valid (%s)\n", v.Name, v.Origin)
 	return err
 }
 
-type deletedView struct {
+type profileDeleted struct {
 	Name           string `json:"name"`
 	Path           string `json:"path"`
 	BuiltinVisible bool   `json:"builtin_visible"`
 }
 
-func (v deletedView) WriteHuman(w io.Writer) error {
+func (v profileDeleted) WriteHuman(w io.Writer) error {
 	_, err := fmt.Fprintf(w, "deleted profile %s at %s\n", v.Name, v.Path)
 	if err == nil && v.BuiltinVisible {
 		_, err = fmt.Fprintf(w, "built-in profile %s is visible again\n", v.Name)
@@ -159,7 +159,7 @@ func newProfileValidateCmd(a *app) *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("profile file %s:\n%w", arg, err)
 				}
-				return a.print(cmd, validView{Name: d.Name, Origin: "file", Path: arg})
+				return a.print(cmd, profileValidView{Name: d.Name, Origin: "file", Path: arg})
 			}
 			s, err := profile.DefaultStore()
 			if err != nil {
@@ -169,7 +169,7 @@ func newProfileValidateCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.print(cmd, validView{Name: e.Doc.Name, Origin: string(e.Origin), Path: e.Path})
+			return a.print(cmd, profileValidView{Name: e.Doc.Name, Origin: string(e.Origin), Path: e.Path})
 		},
 	}
 }
@@ -373,7 +373,7 @@ func newProfileDeleteCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.print(cmd, deletedView{Name: args[0], Path: path, BuiltinVisible: profile.IsBuiltin(args[0])})
+			return a.print(cmd, profileDeleted{Name: args[0], Path: path, BuiltinVisible: profile.IsBuiltin(args[0])})
 		},
 	}
 }

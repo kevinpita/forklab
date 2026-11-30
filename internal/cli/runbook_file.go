@@ -14,9 +14,9 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-type recipeDocument struct{ runbook.Document }
+type runbookDocument struct{ runbook.Document }
 
-func (v recipeDocument) WriteHuman(w io.Writer) error { return yaml.NewEncoder(w).Encode(v.Document) }
+func (v runbookDocument) WriteHuman(w io.Writer) error { return yaml.NewEncoder(w).Encode(v.Document) }
 
 func newRunbookShowCmd(a *app) *cobra.Command {
 	return &cobra.Command{Use: "show <file.yaml>", Short: "Read a runbook as YAML or JSON", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
@@ -24,7 +24,7 @@ func newRunbookShowCmd(a *app) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return a.print(cmd, recipeDocument{d})
+		return a.print(cmd, runbookDocument{d})
 	}}
 }
 
@@ -83,7 +83,7 @@ func newRunbookWriteCmd(a *app) *cobra.Command {
 				return closeErr
 			}
 		}
-		return a.print(cmd, recipeValidation{Name: d.Name, Steps: len(d.Steps)})
+		return a.print(cmd, runbookValidation{Name: d.Name, Steps: len(d.Steps)})
 	}}
 	cmd.Flags().StringVar(&document, "document", "", "runbook document as JSON (required)")
 	cmd.Flags().BoolVar(&force, "force", false, "replace an existing recipe")

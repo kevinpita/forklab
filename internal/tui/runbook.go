@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-type recipeEditor struct {
+type runbookEditor struct {
 	Path     string
 	Name     string
 	Vars     map[string]any
@@ -23,11 +23,11 @@ type recipeEditor struct {
 	Notice   string
 }
 
-func (r *recipeEditor) document() map[string]any {
+func (r *runbookEditor) document() map[string]any {
 	return map[string]any{"version": 1, "name": r.Name, "vars": r.Vars, "steps": r.Steps}
 }
 
-func (r *recipeEditor) saveCommand() Command {
+func (r *runbookEditor) saveCommand() Command {
 	data, _ := json.Marshal(r.document())
 	c := Command{"runbook", "write", r.Path, "--document", string(data)}
 	if r.Existing {
@@ -36,8 +36,8 @@ func (r *recipeEditor) saveCommand() Command {
 	return c
 }
 
-func (m *Model) recipeDone(res Result) {
-	r := m.recipe
+func (m *Model) runbookDone(res Result) {
+	r := m.runbook
 	if r == nil || len(res.Cmd) < 3 || res.Cmd[0] != "runbook" || res.Cmd[2] != r.Path || !r.Busy {
 		return
 	}
@@ -70,29 +70,29 @@ func (m *Model) recipeDone(res Result) {
 	}
 }
 
-func recipeIdle(m *Model) bool { return m.recipe != nil && !m.recipe.Busy }
+func runbookIdle(m *Model) bool { return m.runbook != nil && !m.runbook.Busy }
 
-func recipeHasStep(m *Model) bool { return recipeIdle(m) && len(m.recipe.Steps) > 0 }
+func runbookHasStep(m *Model) bool { return runbookIdle(m) && len(m.runbook.Steps) > 0 }
 
-func (m *Model) openRecipeEditor() tea.Cmd {
-	if m.recipe != nil {
-		m.openOverlay(overlayRecipe)
+func (m *Model) openRunbookEditor() tea.Cmd {
+	if m.runbook != nil {
+		m.openOverlay(overlayRunbook)
 		return nil
 	}
-	return m.openForm(recipeEditorSpec(m))
+	return m.openForm(runbookEditorSpec(m))
 }
 
-func (r *recipeEditor) move(delta int) {
+func (r *runbookEditor) move(delta int) {
 	r.Cursor = min(max(r.Cursor+delta, 0), max(len(r.Steps)-1, 0))
 }
 
-func (r *recipeEditor) remove() {
+func (r *runbookEditor) remove() {
 	r.Steps = slices.Delete(r.Steps, r.Cursor, r.Cursor+1)
 	r.move(0)
 	r.Dirty, r.Notice = true, ""
 }
 
-func (r *recipeEditor) reorder(delta int) {
+func (r *runbookEditor) reorder(delta int) {
 	next := r.Cursor + delta
 	if next < 0 || next >= len(r.Steps) {
 		return
@@ -101,8 +101,8 @@ func (r *recipeEditor) reorder(delta int) {
 	r.Cursor, r.Dirty, r.Notice = next, true, ""
 }
 
-func (m *Model) saveRecipe() tea.Cmd {
-	r := m.recipe
+func (m *Model) saveRunbook() tea.Cmd {
+	r := m.runbook
 	if len(r.Steps) == 0 {
 		r.Error = "Add at least one step before saving."
 		return nil
@@ -111,15 +111,15 @@ func (m *Model) saveRecipe() tea.Cmd {
 	return m.exec(r.saveCommand(), false, 0)
 }
 
-func (m *Model) runRecipe() tea.Cmd {
-	r := m.recipe
+func (m *Model) runRunbook() tea.Cmd {
+	r := m.runbook
 	if r.Dirty || !r.Existing {
 		r.Error = "Save your changes before running this runbook."
 		return nil
 	}
-	spec := recipeSpec("run")(m)
+	spec := runbookSpec("run")(m)
 	spec.fields[0].def = r.Path
-	spec.returnTo = overlayRecipe
+	spec.returnTo = overlayRunbook
 	return m.openForm(spec)
 }
 
@@ -174,8 +174,8 @@ func stepDescription(s map[string]any) string {
 	return ""
 }
 
-func (m *Model) recipeView() []string {
-	r := m.recipe
+func (m *Model) runbookView() []string {
+	r := m.runbook
 	if r == nil {
 		return nil
 	}

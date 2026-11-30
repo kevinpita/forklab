@@ -10,17 +10,17 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-func recipeEditorSpec(m *Model) *formSpec {
+func runbookEditorSpec(m *Model) *formSpec {
 	path := ""
-	if m.recipe != nil && m.recipe.Dirty {
-		path = m.recipe.Path
+	if m.runbook != nil && m.runbook.Dirty {
+		path = m.runbook.Path
 	}
 	fields := []fieldSpec{
 		{key: "path", label: "YAML file", kind: fieldText, def: path, placeholder: "./my-test.yaml"},
 		{key: "mode", label: "Mode", kind: fieldSelect, def: "new", options: []option{{"new", "Create new"}, {"edit", "Edit existing"}}},
 		{key: "name", label: "Name", kind: fieldText, optional: true, show: has("mode", "new")},
 	}
-	if m.recipe != nil && m.recipe.Dirty {
+	if m.runbook != nil && m.runbook.Dirty {
 		fields = append(fields, fieldSpec{key: "draft", label: "Unsaved draft", kind: fieldSelect, def: "keep", options: []option{{"keep", "Keep current draft"}, {"discard", "Discard and open file"}}})
 	}
 	return &formSpec{title: "Create or edit a runbook", returnTo: m.overlay, fields: fields, build: func(v values) Command {
@@ -29,23 +29,23 @@ func recipeEditorSpec(m *Model) *formSpec {
 		}
 		return Command{"runbook", "write", v["path"], "--document", "DOCUMENT"}
 	}, submit: func(v values) tea.Cmd {
-		if m.recipe != nil && m.recipe.Dirty && v["draft"] != "discard" {
+		if m.runbook != nil && m.runbook.Dirty && v["draft"] != "discard" {
 			m.form = nil
-			m.overlay = overlayRecipe
+			m.overlay = overlayRunbook
 			return nil
 		}
-		m.recipe = &recipeEditor{Path: v["path"], Name: v["name"], Steps: []map[string]any{}, Existing: v["mode"] == "edit"}
+		m.runbook = &runbookEditor{Path: v["path"], Name: v["name"], Steps: []map[string]any{}, Existing: v["mode"] == "edit"}
 		m.form = nil
-		m.overlay = overlayRecipe
-		if m.recipe.Existing {
-			m.recipe.Busy = true
-			return m.exec(Command{"runbook", "show", m.recipe.Path}, false, 0)
+		m.overlay = overlayRunbook
+		if m.runbook.Existing {
+			m.runbook.Busy = true
+			return m.exec(Command{"runbook", "show", m.runbook.Path}, false, 0)
 		}
 		return nil
 	}}
 }
 
-var recipeActions = []option{{"tx", "Transaction"}, {"query", "Query"}, {"assert", "Assert state (jq)"}, {"wait_height", "Wait for height"}, {"pause", "Pause at exact height"}, {"hold", "Wait for manual resume"}, {"resume", "Resume chain"}, {"store", "Read raw store"}, {"script", "Local script"}, {"upgrade", "Upgrade to a version"}, {"gov", "Governance proposal or vote"}, {"node", "Stop, start, kill, or restart nodes"}}
+var runbookActions = []option{{"tx", "Transaction"}, {"query", "Query"}, {"assert", "Assert state (jq)"}, {"wait_height", "Wait for height"}, {"pause", "Pause at exact height"}, {"hold", "Wait for manual resume"}, {"resume", "Resume chain"}, {"store", "Read raw store"}, {"script", "Local script"}, {"upgrade", "Upgrade to a version"}, {"gov", "Governance proposal or vote"}, {"node", "Stop, start, kill, or restart nodes"}}
 
 // stepField is one field of an upgrade, gov, or node step: its form key,
 // its YAML key, and how the form text becomes the YAML value.
@@ -131,7 +131,7 @@ func buildStepFields(v values, fields []stepField) (map[string]any, error) {
 }
 
 func stepAction(s map[string]any) string {
-	for _, a := range recipeActions {
+	for _, a := range runbookActions {
 		if _, ok := s[a.value]; ok {
 			return a.value
 		}
@@ -154,8 +154,8 @@ func argText(v any) string {
 	return strings.Join(parts, " ")
 }
 
-func (m *Model) recipeStepSpec(index int) *formSpec {
-	r := m.recipe
+func (m *Model) runbookStepSpec(index int) *formSpec {
+	r := m.runbook
 	initial := values{"action": "tx", "from": "val0"}
 	if index >= 0 {
 		s := r.Steps[index]
@@ -221,7 +221,7 @@ func (m *Model) recipeStepSpec(index int) *formSpec {
 	}
 	restart := func(v values) bool { return v["action"] == "node" && v["node_action"] == "restart" }
 	fields := []fieldSpec{
-		{key: "action", label: "Action", kind: fieldSelect, options: recipeActions, def: initial["action"]},
+		{key: "action", label: "Action", kind: fieldSelect, options: runbookActions, def: initial["action"]},
 		{key: "id", label: "Step ID", kind: fieldText, optional: true, def: initial["id"], hint: "for references such as .steps.balances"},
 		{key: "from", label: "Signing key", kind: fieldText, def: initial["from"], show: is("tx"), hint: "lab key, for example val0 or val1"},
 		{key: "args", label: "Command args", kind: fieldText, def: initial["args"], show: is("tx", "query", "script"), hint: "quoted arguments; templates: '{{ .accounts.val1.address }}'", check: func(s string, _ values) string {
@@ -285,9 +285,9 @@ func (m *Model) recipeStepSpec(index int) *formSpec {
 		if index >= 0 && v["action"] == initial["action"] && v["args"] == displayedArgs {
 			v["args"] = originalArgs
 		}
-		return buildRecipeStep(v)
+		return buildRunbookStep(v)
 	}
-	return &formSpec{title: "Edit runbook step", fields: fields, returnTo: overlayRecipe, build: func(v values) Command {
+	return &formSpec{title: "Edit runbook step", fields: fields, returnTo: overlayRunbook, build: func(v values) Command {
 		step, err := buildStep(v)
 		if err != nil {
 			return Command{"runbook", "write", r.Path, "--document", "DOCUMENT"}
@@ -315,12 +315,12 @@ func (m *Model) recipeStepSpec(index int) *formSpec {
 		r.Error = ""
 		r.Dirty, r.Notice = true, ""
 		m.form = nil
-		m.overlay = overlayRecipe
+		m.overlay = overlayRunbook
 		return nil
 	}}
 }
 
-func buildRecipeStep(v values) (map[string]any, error) {
+func buildRunbookStep(v values) (map[string]any, error) {
 	s := map[string]any{}
 	for _, k := range []string{"id", "timeout"} {
 		if v[k] != "" {
@@ -418,9 +418,9 @@ func buildRecipeStep(v values) (map[string]any, error) {
 	return s, nil
 }
 
-func (m *Model) recipeVariableSpec() *formSpec {
-	r := m.recipe
-	return &formSpec{title: "Add or update a runbook variable", returnTo: overlayRecipe, fields: []fieldSpec{
+func (m *Model) runbookVariableSpec() *formSpec {
+	r := m.runbook
+	return &formSpec{title: "Add or update a runbook variable", returnTo: overlayRunbook, fields: []fieldSpec{
 		{key: "key", label: "Variable name", kind: fieldText, hint: "reference it with {{ .vars.name }}"},
 		{key: "value", label: "Value", kind: fieldText},
 	}, build: func(v values) Command {
@@ -438,7 +438,7 @@ func (m *Model) recipeVariableSpec() *formSpec {
 		r.Vars[v["key"]] = v["value"]
 		r.Dirty, r.Notice = true, ""
 		m.form = nil
-		m.overlay = overlayRecipe
+		m.overlay = overlayRunbook
 		return nil
 	}}
 }

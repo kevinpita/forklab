@@ -583,7 +583,7 @@ func upgradeSummary(m *Model) string {
 }
 
 // completedUpgrade is the last completed upgrade while nothing is pending.
-func (m *Model) completedUpgrade() *pendingUpgrade {
+func (m *Model) completedUpgrade() *upgradeRecord {
 	if m.upgrade == nil || m.upgrade.Pending != nil {
 		return nil
 	}

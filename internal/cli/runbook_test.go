@@ -39,10 +39,10 @@ func TestRunbookWriteShowRoundTripAndValidation(t *testing.T) {
 	}
 	after, _ := os.ReadFile(file)
 	if string(after) != string(data) {
-		t.Fatal("invalid recipe changed the file")
+		t.Fatal("invalid runbook changed the file")
 	}
 	if code, _, _ := run("runbook", "validate", file); code != 0 {
-		t.Fatal("saved recipe not valid")
+		t.Fatal("saved runbook not valid")
 	}
 }
 
@@ -69,17 +69,17 @@ func TestRunbookFailureWritesOneFailedEnvelopeAndReport(t *testing.T) {
 
 func TestReportDirectoryRejectedBeforeScriptRuns(t *testing.T) {
 	dir, _ := fakeExecLab(t, 0, false)
-	recipe := filepath.Join(t.TempDir(), "case.yaml")
+	runbookPath := filepath.Join(t.TempDir(), "case.yaml")
 	marker := filepath.Join(t.TempDir(), "should-not-exist")
 	doc := runbook.Document{Version: 1, Steps: []runbook.Step{{Script: []string{"touch", marker}}}}
 	data, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, _, stderr := run("runbook", "write", recipe, "--document", string(data)); code != 0 {
+	if code, _, stderr := run("runbook", "write", runbookPath, "--document", string(data)); code != 0 {
 		t.Fatal(stderr)
 	}
-	if code, _, stderr := run("runbook", "run", recipe, "--lab", dir, "--report", t.TempDir()); code == 0 || !strings.Contains(stderr, "regular file") {
+	if code, _, stderr := run("runbook", "run", runbookPath, "--lab", dir, "--report", t.TempDir()); code == 0 || !strings.Contains(stderr, "regular file") {
 		t.Fatalf("code=%d stderr=%s", code, stderr)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
@@ -156,7 +156,7 @@ func TestRunbookWriteShowKeepsUpgradeGovAndNodeSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("round trip changed the recipe:\n got %s\nwant %s", env.Data, document)
+		t.Fatalf("round trip changed the runbook:\n got %s\nwant %s", env.Data, document)
 	}
 	for _, bad := range []string{
 		`{"version":1,"steps":[{"upgrade":{"version":"2.0.0"}}]}`,
@@ -184,8 +184,8 @@ func TestExampleRunbooksAreValid(t *testing.T) {
 func TestFailedGovStepKeepsItsProposalInTheReport(t *testing.T) {
 	dir, _ := fakeExecLab(t, 0, false)
 	file := filepath.Join(t.TempDir(), "case.yaml")
-	recipe := "version: 1\nsteps:\n - id: vote\n   gov: {vote: {proposal: 5, option: 'yes', from: [nobody]}}\n - node: {action: stop, target: all}\n"
-	if err := os.WriteFile(file, []byte(recipe), 0o644); err != nil {
+	doc := "version: 1\nsteps:\n - id: vote\n   gov: {vote: {proposal: 5, option: 'yes', from: [nobody]}}\n - node: {action: stop, target: all}\n"
+	if err := os.WriteFile(file, []byte(doc), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	code, out, _ := run("runbook", "run", file, "--lab", dir, "--report", filepath.Join(t.TempDir(), "report.json"), "--json")

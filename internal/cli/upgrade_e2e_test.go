@@ -70,16 +70,16 @@ func TestE2EUpgradeExrpd(t *testing.T) {
 }
 
 // runbookRehearsal runs the upgrade rehearsal example as it is documented:
-// one recipe with pre-checks, the upgrade, a node restart, a proposal, and
+// one runbook with pre-checks, the upgrade, a node restart, a proposal, and
 // post-checks.
 func runbookRehearsal(t *testing.T, name, newBin string) {
 	dir, c := upLab(t, name)
-	recipe := "../../examples/runbooks/upgrade-rehearsal.yaml"
-	d, err := readRunbook(recipe)
+	runbookPath := "../../examples/runbooks/upgrade-rehearsal.yaml"
+	d, err := readRunbook(runbookPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	report := forklabData[runbook.Report](t, "runbook", "run", recipe, "--lab", name, "--report", filepath.Join(t.TempDir(), "report.json"))
+	report := forklabData[runbook.Report](t, "runbook", "run", runbookPath, "--lab", name, "--report", filepath.Join(t.TempDir(), "report.json"))
 	if report.Error != "" || len(report.Steps) != len(d.Steps) {
 		t.Fatalf("report = %+v", report)
 	}

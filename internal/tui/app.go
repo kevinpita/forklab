@@ -35,7 +35,7 @@ const (
 	overlayPreview
 	overlayConfirm
 	overlayForm
-	overlayRecipe
+	overlayRunbook
 	overlayProposal
 )
 
@@ -99,7 +99,7 @@ type Model struct {
 	preview       int
 	pending       *pendingRun
 	form          *form
-	recipe        *recipeEditor
+	runbook       *runbookEditor
 	proposalDraft *proposalEditor
 	formSeq       int
 	quitting      bool
@@ -609,7 +609,7 @@ func (m *Model) applyAction(msg actionMsg) tea.Cmd {
 	res := msg.res
 	m.last = &res
 	m.formDone(msg)
-	m.recipeDone(res)
+	m.runbookDone(res)
 	m.proposalEditorDone(msg)
 	if m.quitting && len(m.running) == 0 {
 		return m.quit()

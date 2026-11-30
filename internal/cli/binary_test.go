@@ -50,7 +50,7 @@ func TestDownloadProgressPicksUnitsBySize(t *testing.T) {
 		{512, 0, "\rdownloading 512 B"},
 	} {
 		var buf bytes.Buffer
-		(&progress{w: &buf, last: -1}).update(c.done, c.total)
+		(&downloadBar{w: &buf, last: -1}).update(c.done, c.total)
 		if buf.String() != c.want {
 			t.Errorf("update(%d, %d) = %q, want %q", c.done, c.total, buf.String(), c.want)
 		}

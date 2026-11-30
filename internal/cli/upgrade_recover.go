@@ -19,7 +19,7 @@ import (
 	"github.com/kevinpita/forklab/internal/binary"
 	"github.com/kevinpita/forklab/internal/cli/output"
 	"github.com/kevinpita/forklab/internal/lab"
-	taskprogress "github.com/kevinpita/forklab/internal/progress"
+	"github.com/kevinpita/forklab/internal/progress"
 	"github.com/kevinpita/forklab/internal/supervisor"
 	"github.com/spf13/cobra"
 )
@@ -96,9 +96,9 @@ func frozenSpawner(dir string) (*exec.Cmd, error) {
 	return cmd, err
 }
 
-func recoverUpgrade(cmd *cobra.Command, a *app, e labEnv, previous bool, version string, report taskprogress.Reporter) error {
+func recoverUpgrade(cmd *cobra.Command, a *app, e labEnv, previous bool, version string, report progress.Reporter) error {
 	ctx := cmd.Context()
-	report.Emit("recovery.prepare", "Checking failed upgrade", taskprogress.Started)
+	report.Emit("recovery.prepare", "Checking failed upgrade", progress.Started)
 	st, err := supervisor.LoadUpgradeStatus(e.dir)
 	if err != nil {
 		return err
@@ -173,7 +173,7 @@ func recoverUpgrade(cmd *cobra.Command, a *app, e labEnv, previous bool, version
 	}
 	sup, err := supervisor.Dial(e.dir)
 	if err != nil {
-		report.Emit("recovery.supervisor", "Starting supervisor with automatic swaps disabled", taskprogress.Started)
+		report.Emit("recovery.supervisor", "Starting supervisor with automatic swaps disabled", progress.Started)
 		sup, err = supervisor.EnsureRunning(ctx, e.dir, frozenSpawner)
 		if err != nil {
 			return err
@@ -190,7 +190,7 @@ func recoverUpgrade(cmd *cobra.Command, a *app, e labEnv, previous bool, version
 		return errors.New("pending upgrade changed; inspect upgrade status and retry")
 	}
 	if live.RecoveryProtocol < 1 {
-		report.Emit("recovery.supervisor", "Refreshing supervisor for recovery", taskprogress.Started)
+		report.Emit("recovery.supervisor", "Refreshing supervisor for recovery", progress.Started)
 		frozen := *expected
 		frozen.AutoSwap = false
 		if err := sup.Exit(); err != nil {
@@ -225,26 +225,26 @@ func recoverUpgrade(cmd *cobra.Command, a *app, e labEnv, previous bool, version
 	if !reflect.DeepEqual(persisted, &next) {
 		return errors.New("supervisor did not persist the recovery plan; no nodes were changed")
 	}
-	report.Emit("recovery.prepare", "Original binaries saved and automatic swaps disabled", taskprogress.Completed)
-	report.Emit("recovery.stop", "Stopping all validators", taskprogress.Started)
+	report.Emit("recovery.prepare", "Original binaries saved and automatic swaps disabled", progress.Completed)
+	report.Emit("recovery.stop", "Stopping all validators", progress.Started)
 	if _, err = sup.Stop(supervisor.All, 0); err != nil {
 		return err
 	}
-	report.Emit("recovery.stop", "All validators stopped", taskprogress.Completed)
+	report.Emit("recovery.stop", "All validators stopped", progress.Completed)
 	for i := range targets {
 		if _, err = sup.Configure(strconv.Itoa(i), args[i]); err != nil {
 			return err
 		}
 	}
-	report.Emit("recovery.restart", "Starting recovery binaries", taskprogress.Started)
+	report.Emit("recovery.restart", "Starting recovery binaries", progress.Started)
 	for _, target := range targets {
-		report.Emit("recovery.restart", fmt.Sprintf("Starting %s on %s", specs[target.Index].Name, target.Version), taskprogress.Updated)
+		report.Emit("recovery.restart", fmt.Sprintf("Starting %s on %s", specs[target.Index].Name, target.Version), progress.Updated)
 		if _, err = sup.Restart(strconv.Itoa(target.Index), target.Binary, target.Version, 0); err != nil {
 			nodes, _ := sup.Status()
 			return fmt.Errorf("recovery failed; original binaries remain recorded: %w%s", err, e.unswappedLogs(nodes))
 		}
 	}
-	report.Emit("recovery.restart", "Recovery binaries started", taskprogress.Completed)
+	report.Emit("recovery.restart", "Recovery binaries started", progress.Completed)
 	waitCtx, cancel := context.WithTimeout(ctx, pastPlanTimeout)
 	defer cancel()
 	height, err := e.waitRecovery(waitCtx, sup, &next, report)
@@ -262,7 +262,7 @@ func recoverUpgrade(cmd *cobra.Command, a *app, e labEnv, previous bool, version
 	if err != nil {
 		return err
 	}
-	report.Emit("recovery.complete", "Recovery verified", taskprogress.Completed)
+	report.Emit("recovery.complete", "Recovery verified", progress.Completed)
 	return a.print(cmd, recoveryView{Lab: cfg.Name, Mode: mode, Height: height, Nodes: upgradeNodes(cfg, nodes)})
 }
 
@@ -331,9 +331,9 @@ func recoveryArgs(args []string, height int64, skip bool) ([]string, error) {
 	return out, nil
 }
 
-func (e labEnv) waitRecovery(ctx context.Context, sup *supervisor.Client, plan *supervisor.Upgrade, report taskprogress.Reporter) (int64, error) {
+func (e labEnv) waitRecovery(ctx context.Context, sup *supervisor.Client, plan *supervisor.Upgrade, report progress.Reporter) (int64, error) {
 	baseline := make([]int64, len(e.clients))
-	report.Emit("recovery.blocks", "Waiting for fresh blocks beyond the upgrade", taskprogress.Started)
+	report.Emit("recovery.blocks", "Waiting for fresh blocks beyond the upgrade", progress.Started)
 	for {
 		st, err := sup.Upgrade()
 		if err != nil {
@@ -369,7 +369,7 @@ func (e labEnv) waitRecovery(ctx context.Context, sup *supervisor.Client, plan *
 		if all {
 			return top, nil
 		}
-		report.Emit("recovery.blocks", fmt.Sprintf("Waiting beyond height %d; latest height %d", plan.Height+pastPlanBlocks, top), taskprogress.Updated)
+		report.Emit("recovery.blocks", fmt.Sprintf("Waiting beyond height %d; latest height %d", plan.Height+pastPlanBlocks, top), progress.Updated)
 		select {
 		case <-ctx.Done():
 			return 0, ctx.Err()

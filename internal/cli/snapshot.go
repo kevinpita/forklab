@@ -45,7 +45,7 @@ func newSnapshotCmd(a *app) *cobra.Command {
 				return err
 			}
 			var onProgress snapshot.Progress
-			bar := &progress{w: cmd.ErrOrStderr(), last: -1}
+			bar := &downloadBar{w: cmd.ErrOrStderr(), last: -1}
 			if !a.json {
 				onProgress = bar.update
 			}

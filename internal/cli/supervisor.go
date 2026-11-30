@@ -24,7 +24,7 @@ func newSupervisorCmd(a *app) *cobra.Command {
 	return cmd
 }
 
-func labFlag(cmd *cobra.Command, labDir *string) {
+func labDirFlag(cmd *cobra.Command, labDir *string) {
 	cmd.Flags().StringVar(labDir, "lab", "", "lab directory")
 	_ = cmd.MarkFlagRequired("lab")
 }
@@ -45,7 +45,7 @@ func newSupervisorRunCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&freezeUpgrade, "freeze-upgrade", false, "disable automatic upgrade swaps before adopting nodes")
-	labFlag(cmd, &labDir)
+	labDirFlag(cmd, &labDir)
 	return cmd
 }
 
@@ -75,7 +75,7 @@ func newSupervisorExitCmd(a *app) *cobra.Command {
 			return a.print(cmd, nil)
 		},
 	}
-	labFlag(cmd, &labDir)
+	labDirFlag(cmd, &labDir)
 	return cmd
 }
 
@@ -98,7 +98,7 @@ func newSupervisorDownCmd(a *app) *cobra.Command {
 			return a.print(cmd, nodeList(nodes))
 		},
 	}
-	labFlag(cmd, &labDir)
+	labDirFlag(cmd, &labDir)
 	cmd.Flags().DurationVar(&timeout, "timeout", supervisor.DefaultStopTimeout, "how long to wait for SIGTERM before SIGKILL")
 	return cmd
 }

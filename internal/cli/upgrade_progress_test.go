@@ -13,7 +13,7 @@ import (
 
 	"github.com/kevinpita/forklab/internal/chain"
 	"github.com/kevinpita/forklab/internal/lab"
-	taskprogress "github.com/kevinpita/forklab/internal/progress"
+	"github.com/kevinpita/forklab/internal/progress"
 	"github.com/kevinpita/forklab/internal/supervisor"
 )
 
@@ -53,24 +53,24 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	var events []taskprogress.Event
+	var events []progress.Event
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	var submitted uint64
-	id, votes, err := submitAndPass(ctx, chain.CLI{Bin: bin}, rpc, lab.Config{}, chain.ProposalDocument{}, time.Second, func(id uint64) { submitted = id }, func(e taskprogress.Event) { events = append(events, e) })
+	id, votes, err := submitAndPass(ctx, chain.CLI{Bin: bin}, rpc, lab.Config{}, chain.ProposalDocument{}, time.Second, func(id uint64) { submitted = id }, func(e progress.Event) { events = append(events, e) })
 	if err != nil || id != 2 || submitted != 2 || len(votes) != 1 {
 		t.Fatalf("id %d submitted %d votes %v err %v", id, submitted, votes, err)
 	}
 	var completed []string
 	for _, e := range events {
-		if e.State == taskprogress.Completed {
+		if e.State == progress.Completed {
 			completed = append(completed, e.Phase)
 		}
 	}
 	if !slices.Equal(completed, []string{"upgrade.submit", "upgrade.confirm", "upgrade.vote", "upgrade.voting"}) {
 		t.Fatalf("completed %v", completed)
 	}
-	if !slices.ContainsFunc(events, func(e taskprogress.Event) bool {
+	if !slices.ContainsFunc(events, func(e progress.Event) bool {
 		return strings.Contains(e.Detail, "Proposal #2 · VOTING_PERIOD") && strings.Contains(e.Detail, "voting ends")
 	}) {
 		t.Fatalf("no voting detail: %+v", events)
@@ -93,8 +93,8 @@ func TestUpgradeSwapProgressReportsActualNodeStates(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	var detail string
-	_, err = waitSwapped(ctx, dir, "v2", func(e taskprogress.Event) {
-		if e.State == taskprogress.Updated {
+	_, err = waitSwapped(ctx, dir, "v2", func(e progress.Event) {
+		if e.State == progress.Updated {
 			detail = e.Detail
 		}
 	})
@@ -117,14 +117,14 @@ func TestUpgradeRecoveryProgressCountsNodesAtTargetHeight(t *testing.T) {
 	e := labEnv{cfg: lab.Config{Nodes: []lab.Node{{Name: "node0"}, {Name: "node1"}}}, clients: []*chain.Client{rpc, rpc}}
 	var counts []int64
 	var complete bool
-	height, err := e.waitPast(t.Context(), 99, func(event taskprogress.Event) {
-		if event.State == taskprogress.Updated {
+	height, err := e.waitPast(t.Context(), 99, func(event progress.Event) {
+		if event.State == progress.Updated {
 			counts = append(counts, event.Done)
 			if event.Total == nil || *event.Total != 2 {
 				t.Errorf("bad total: %+v", event)
 			}
 		}
-		if event.State == taskprogress.Completed {
+		if event.State == progress.Completed {
 			complete = true
 		}
 	})
