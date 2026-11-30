@@ -70,14 +70,9 @@ func (c CLI) run(ctx context.Context, args ...string) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
-// query runs `<bin> q <args>` against Node and returns its JSON output.
-func (c CLI) query(ctx context.Context, args ...string) ([]byte, error) {
-	return c.run(ctx, append(append([]string{"q"}, args...), "--output", "json", "--node", c.Node, "--home", c.Home)...)
-}
-
-// Query runs a module query using the stock binary and returns its JSON.
+// Query runs `<bin> q <args>` against Node and returns its JSON output.
 func (c CLI) Query(ctx context.Context, args ...string) ([]byte, error) {
-	return c.query(ctx, args...)
+	return c.run(ctx, append(append([]string{"q"}, args...), "--output", "json", "--node", c.Node, "--home", c.Home)...)
 }
 
 // TxFlags are the flags every lab transaction takes after `tx <module> <msg>`.

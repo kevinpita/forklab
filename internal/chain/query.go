@@ -40,7 +40,7 @@ func decode[T any](what string, data []byte) (T, error) {
 
 // Balances is `q bank balances <addr>`.
 func (c CLI) Balances(ctx context.Context, addr string) (Coins, error) {
-	out, err := c.query(ctx, "bank", "balances", addr)
+	out, err := c.Query(ctx, "bank", "balances", addr)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ type Plan struct {
 
 // UpgradePlan is `q upgrade plan`: the scheduled upgrade, or nil.
 func (c CLI) UpgradePlan(ctx context.Context) (*Plan, error) {
-	out, err := c.query(ctx, "upgrade", "plan")
+	out, err := c.Query(ctx, "upgrade", "plan")
 	var ce *CommandError
 	if errors.As(err, &ce) && strings.Contains(ce.Stderr, "no upgrade scheduled") {
 		return nil, nil
@@ -93,7 +93,7 @@ func parseUpgradePlan(data []byte) (*Plan, error) {
 // ModuleAddress is the address of the module account name, such as gov,
 // from `q auth module-account`.
 func (c CLI) ModuleAddress(ctx context.Context, name string) (string, error) {
-	out, err := c.query(ctx, "auth", "module-account", name)
+	out, err := c.Query(ctx, "auth", "module-account", name)
 	if err != nil {
 		return "", err
 	}
@@ -130,7 +130,7 @@ type GovParams struct {
 }
 
 func (c CLI) GovParams(ctx context.Context) (GovParams, error) {
-	out, err := c.query(ctx, "gov", "params")
+	out, err := c.Query(ctx, "gov", "params")
 	if err != nil {
 		return GovParams{}, err
 	}
@@ -147,7 +147,7 @@ func parseGovParams(data []byte) (GovParams, error) {
 // Params is `q <module> params`, the module's params object as the binary
 // prints it.
 func (c CLI) Params(ctx context.Context, module string) (map[string]any, error) {
-	out, err := c.query(ctx, module, "params")
+	out, err := c.Query(ctx, module, "params")
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +253,7 @@ func (r rawProposal) proposal() (Proposal, error) {
 
 // Proposals is `q gov proposals`, oldest first.
 func (c CLI) Proposals(ctx context.Context) ([]Proposal, error) {
-	out, err := c.query(ctx, "gov", "proposals")
+	out, err := c.Query(ctx, "gov", "proposals")
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +280,7 @@ func parseProposals(data []byte) ([]Proposal, error) {
 
 // Proposal is `q gov proposal <id>`.
 func (c CLI) Proposal(ctx context.Context, id uint64) (Proposal, error) {
-	out, err := c.query(ctx, "gov", "proposal", strconv.FormatUint(id, 10))
+	out, err := c.Query(ctx, "gov", "proposal", strconv.FormatUint(id, 10))
 	if err != nil {
 		return Proposal{}, err
 	}
@@ -305,7 +305,7 @@ func parseProposal(data []byte) (Proposal, error) {
 
 // Tally is `q gov tally <id>`, the running count of a proposal in voting.
 func (c CLI) Tally(ctx context.Context, id uint64) (Tally, error) {
-	out, err := c.query(ctx, "gov", "tally", strconv.FormatUint(id, 10))
+	out, err := c.Query(ctx, "gov", "tally", strconv.FormatUint(id, 10))
 	if err != nil {
 		return Tally{}, err
 	}
@@ -338,7 +338,7 @@ type StakingValidator struct {
 
 // StakingValidators is `q staking validators`, every validator in one page.
 func (c CLI) StakingValidators(ctx context.Context) ([]StakingValidator, error) {
-	out, err := c.query(ctx, "staking", "validators", c.limitFlag(ctx), "10000")
+	out, err := c.Query(ctx, "staking", "validators", c.limitFlag(ctx), "10000")
 	if err != nil {
 		return nil, err
 	}
