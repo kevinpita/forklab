@@ -241,13 +241,27 @@ func sortedCoins(coins []Coin) ([]coinJSON, error) {
 		}
 		out = append(out, coinJSON{Denom: c.Denom, Amount: c.Amount.String()})
 	}
-	slices.SortFunc(out, func(a, b coinJSON) int { return strings.Compare(a.Denom, b.Denom) })
+	sortCoinsByDenom(out)
 	for i := 1; i < len(out); i++ {
 		if out[i].Denom == out[i-1].Denom {
 			return nil, fmt.Errorf("duplicate denom %s", out[i].Denom)
 		}
 	}
 	return out, nil
+}
+
+func sortCoinsByDenom(coins []coinJSON) {
+	slices.SortFunc(coins, func(a, b coinJSON) int { return strings.Compare(a.Denom, b.Denom) })
+}
+
+func bankSupply(bank obj) ([]coinJSON, error) {
+	var supply []coinJSON
+	if raw, ok := bank["supply"]; ok {
+		if err := json.Unmarshal(raw, &supply); err != nil {
+			return nil, fmt.Errorf("bank supply: %w", err)
+		}
+	}
+	return supply, nil
 }
 
 // addSupply adds coins to bank.supply, creating denoms that do not exist yet.
@@ -257,11 +271,9 @@ func addSupply(bank obj, coins []Coin) error {
 	if len(coins) == 0 {
 		return nil
 	}
-	var supply []coinJSON
-	if raw, ok := bank["supply"]; ok {
-		if err := json.Unmarshal(raw, &supply); err != nil {
-			return fmt.Errorf("bank supply: %w", err)
-		}
+	supply, err := bankSupply(bank)
+	if err != nil {
+		return err
 	}
 	if len(supply) == 0 {
 		return nil
@@ -287,6 +299,6 @@ func addSupply(bank obj, coins []Coin) error {
 			supply = append(supply, coinJSON{Denom: denom, Amount: n.String()})
 		}
 	}
-	slices.SortFunc(supply, func(a, b coinJSON) int { return strings.Compare(a.Denom, b.Denom) })
+	sortCoinsByDenom(supply)
 	return bank.set("supply", supply)
 }

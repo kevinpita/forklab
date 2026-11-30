@@ -121,11 +121,9 @@ func (g *Genesis) Supply(denom string) (*big.Int, error) {
 	if err != nil {
 		return nil, err
 	}
-	var supply []coinJSON
-	if raw, ok := bank["supply"]; ok {
-		if err := json.Unmarshal(raw, &supply); err != nil {
-			return nil, fmt.Errorf("bank supply: %w", err)
-		}
+	supply, err := bankSupply(bank)
+	if err != nil {
+		return nil, err
 	}
 	total := new(big.Int)
 	if len(supply) > 0 {
