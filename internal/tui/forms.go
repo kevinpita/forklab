@@ -127,18 +127,28 @@ var profilesSource = &source{
 
 // profileVersions lists the binary versions of the profile the field key
 // names, newest first. oldestFirst reverses that, so a new lab starts on the
+type profileShowEnvelope struct {
+	Profile profileDoc `json:"profile"`
+}
+
+func decodeProfileShow(data json.RawMessage) (profileDoc, error) {
+	var p profileShowEnvelope
+	if err := json.Unmarshal(data, &p); err != nil {
+		return profileDoc{}, err
+	}
+	return p.Profile, nil
+}
+
 // version an upgrade rehearsal upgrades from.
 func profileVersions(key string, oldestFirst bool, kinds ...string) *source {
 	return &source{
 		cmd: profileCommand(key),
 		parse: func(data json.RawMessage, _ values) ([]option, error) {
-			var p struct {
-				Profile profileDoc `json:"profile"`
-			}
-			if err := json.Unmarshal(data, &p); err != nil {
+			doc, err := decodeProfileShow(data)
+			if err != nil {
 				return nil, err
 			}
-			opts := versionOptions(p.Profile, nil, kinds...)
+			opts := versionOptions(doc, nil, kinds...)
 			if oldestFirst {
 				slices.Reverse(opts)
 			}
@@ -160,16 +170,14 @@ var profileChainID = &placeholderSource{
 	cmd:     profileCommand("profile"),
 	loading: "Profile (loading…)",
 	parse: func(data json.RawMessage) (string, error) {
-		var p struct {
-			Profile profileDoc `json:"profile"`
-		}
-		if err := json.Unmarshal(data, &p); err != nil {
+		doc, err := decodeProfileShow(data)
+		if err != nil {
 			return "", err
 		}
-		if p.Profile.ChainID == "" {
+		if doc.ChainID == "" {
 			return "Profile (not set)", nil
 		}
-		return "Profile (" + p.Profile.ChainID + ")", nil
+		return "Profile (" + doc.ChainID + ")", nil
 	},
 }
 
@@ -178,14 +186,12 @@ const customSnapshot = "custom"
 var profileSnapshots = &source{
 	cmd: profileCommand("profile"),
 	parse: func(data json.RawMessage, _ values) ([]option, error) {
-		var p struct {
-			Profile profileDoc `json:"profile"`
-		}
-		if err := json.Unmarshal(data, &p); err != nil {
+		doc, err := decodeProfileShow(data)
+		if err != nil {
 			return nil, err
 		}
-		names := make([]string, 0, len(p.Profile.Snapshots))
-		for name := range p.Profile.Snapshots {
+		names := make([]string, 0, len(doc.Snapshots))
+		for name := range doc.Snapshots {
 			names = append(names, name)
 		}
 		sort.Strings(names)
@@ -320,15 +326,19 @@ var proposalsSource = &source{
 		})
 		opts := make([]option, 0, len(ps))
 		for _, p := range ps {
-			status := strings.ToLower(strings.TrimPrefix(p.Status, "PROPOSAL_STATUS_"))
+			status := strings.ToLower(trimProposalStatus(p.Status))
 			opts = append(opts, option{value: strconv.FormatUint(p.ID, 10), label: fmt.Sprintf("#%d %s  %s", p.ID, p.Title, status)})
 		}
 		return opts, nil
 	},
 }
 
+func trimProposalStatus(status string) string {
+	return strings.TrimPrefix(status, "PROPOSAL_STATUS_")
+}
+
 func voting(p proposal) bool {
-	return strings.TrimPrefix(p.Status, "PROPOSAL_STATUS_") == "VOTING_PERIOD"
+	return trimProposalStatus(p.Status) == "VOTING_PERIOD"
 }
 
 var nodesSource = &source{
@@ -340,7 +350,7 @@ var nodesSource = &source{
 		}
 		opts := make([]option, 0, len(ns)+1)
 		for _, n := range ns {
-			opts = append(opts, option{value: itoa(n.Index), label: n.Name + "  " + n.State})
+			opts = append(opts, option{value: strconv.Itoa(n.Index), label: n.Name + "  " + n.State})
 		}
 		return append(opts, option{value: "all", label: "all nodes"}), nil
 	},
@@ -597,10 +607,7 @@ func profileImportSpec(*Model) *formSpec {
 					c = append(c, "--"+key, v[key])
 				}
 			}
-			if v["force"] != "" {
-				c = append(c, "--force")
-			}
-			return c
+			return withForce(c, v)
 		},
 	}
 }
@@ -734,10 +741,7 @@ func govSubmitSpec(*Model) *formSpec {
 		build: func(v values) Command {
 			c := Command{"gov", "submit", "--template", v["template"]}
 			if v["outcome"] == "save" {
-				c = append(c, "--output", v["path"])
-				if v["force"] != "" {
-					c = append(c, "--force")
-				}
+				c = withForce(append(c, "--output", v["path"]), v)
 			}
 			for _, k := range []string{"title", "summary", "module"} {
 				if v[k] != "" {
@@ -789,7 +793,7 @@ func govVoteSpec(m *Model) *formSpec {
 func nodeRestartSpec(m *Model) *formSpec {
 	node := ""
 	if n, ok := m.selectedNode(); ok {
-		node = itoa(n.Index)
+		node = strconv.Itoa(n.Index)
 	}
 	return &formSpec{
 		title: "Restart on a version",

@@ -295,10 +295,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return m.formKey(msg)
 		}
 		if m.overlay == overlayPalette {
-			var cmd tea.Cmd
-			m.input, cmd = m.input.Update(msg)
-			m.palette.cursor = 0
-			return cmd
+			return m.updatePaletteInput(msg)
 		}
 		return nil
 	case tickMsg:
@@ -346,14 +343,18 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return m.formKey(msg)
 		}
 		if m.overlay == overlayPalette {
-			var cmd tea.Cmd
-			m.input, cmd = m.input.Update(msg)
-			m.palette.cursor = 0
-			return cmd
+			return m.updatePaletteInput(msg)
 		}
 		return nil
 	}
 	return m.trigger(b)
+}
+
+func (m *Model) updatePaletteInput(msg tea.Msg) tea.Cmd {
+	var cmd tea.Cmd
+	m.input, cmd = m.input.Update(msg)
+	m.palette.cursor = 0
+	return cmd
 }
 
 // trigger does what b does: runs its command, opens its form, or calls
@@ -618,9 +619,7 @@ func (m *Model) applyAction(msg actionMsg) tea.Cmd {
 		m.output, m.focus, m.scroll = &res, focusMain, 0
 	}
 	// Anything may have changed, so every query is due again.
-	for k := range m.loads {
-		m.loads[k].at = time.Time{}
-	}
+	m.resetLoads()
 	return tea.Batch(next, m.poll(false))
 }
 
@@ -653,10 +652,14 @@ func (m *Model) release(id int, res Result) tea.Cmd {
 	return next
 }
 
-func (m *Model) refresh() tea.Cmd {
+func (m *Model) resetLoads() {
 	for k := range m.loads {
 		m.loads[k].at = time.Time{}
 	}
+}
+
+func (m *Model) refresh() tea.Cmd {
+	m.resetLoads()
 	for k := range numStreams {
 		if k != streamLogs || m.streams[k].cancel != nil {
 			m.startStream(k, m.streams[k].target)
@@ -1107,7 +1110,7 @@ func (m *Model) followLogs() tea.Cmd {
 		}
 		return nil
 	}
-	target := itoa(n.Index)
+	target := strconv.Itoa(n.Index)
 	if st.cancel != nil && st.target == target {
 		return nil
 	}
@@ -1158,7 +1161,5 @@ func (m *Model) selectionName() string {
 }
 
 func logsCmd(node string) Command {
-	return Command{"node", "logs", node, "-f", "--tail", itoa(logTail)}
+	return Command{"node", "logs", node, "-f", "--tail", strconv.Itoa(logTail)}
 }
-
-func itoa(i int) string { return strconv.Itoa(i) }

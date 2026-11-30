@@ -67,7 +67,7 @@ func init() {
 			title: "Nodes", rows: nodeRows, summary: nodeSummary, main: nodeMain,
 			view: func(m *Model) Command {
 				if n, ok := m.selectedNode(); ok {
-					return logsCmd(itoa(n.Index))
+					return logsCmd(strconv.Itoa(n.Index))
 				}
 				return Command{"node", "list"}
 			},
@@ -322,7 +322,7 @@ func consensusRows(m *Model) []listRow {
 	}
 	rows := make([]listRow, 0, len(c.Validators))
 	for _, v := range c.Validators {
-		name := cmpOr(v.Node, shortHash(v.Address))
+		name := cmp.Or(v.Node, shortHash(v.Address))
 		g, st := "●", m.th.Good
 		if !m.peerUp(v.Node) {
 			g, st = "○", m.th.Bad
@@ -365,7 +365,7 @@ func consensusMain(m *Model, w, _ int) mainView {
 	lines := []string{
 		kv(th, "height", th.Val.Render(strconv.FormatInt(c.Height, 10))) + "   " + kv(th, "round", th.Val.Render(strconv.Itoa(int(c.Round)))) +
 			"   " + kv(th, "step", th.Accent2.Render(c.Step)) + "   " + kv(th, "from", c.Source),
-		kv(th, "proposer", th.Title.Render(cmpOr(c.ProposerNode, "external"))+" "+th.Dim.Render(shortHash(c.ProposerAddress))),
+		kv(th, "proposer", th.Title.Render(cmp.Or(c.ProposerNode, "external"))+" "+th.Dim.Render(shortHash(c.ProposerAddress))),
 		"",
 	}
 	barW := min(max(w-34, 6), 40)
@@ -382,7 +382,7 @@ func consensusMain(m *Model, w, _ int) mainView {
 		if c.Prevotes.Total > 0 {
 			pct = float64(v.VotingPower) / float64(c.Prevotes.Total) * 100
 		}
-		name := cmpOr(v.Node, shortHash(v.Address))
+		name := cmp.Or(v.Node, shortHash(v.Address))
 		if v.Address == c.ProposerAddress {
 			name += "★"
 		}
@@ -414,7 +414,7 @@ func voteCell(th Theme, v vote) string {
 	case "nil":
 		s = th.Warn.Render("∅ nil")
 	default:
-		s = th.Dim.Render("· " + cmpOr(v.Kind, "missing"))
+		s = th.Dim.Render("· " + cmp.Or(v.Kind, "missing"))
 	}
 	return padRight(s, 16)
 }
@@ -428,7 +428,7 @@ func (m *Model) sortedProposals() []proposal {
 }
 
 func (m *Model) proposalStatus(p proposal) (string, lipgloss.Style, string) {
-	s := strings.TrimPrefix(p.Status, "PROPOSAL_STATUS_")
+	s := trimProposalStatus(p.Status)
 	switch s {
 	case "VOTING_PERIOD":
 		left := "voting"
@@ -472,7 +472,7 @@ func proposalMain(m *Model, w, _ int) mainView {
 	}
 	g, st, label := m.proposalStatus(p)
 	lines := []string{
-		th.Title.Render(fmt.Sprintf("#%d  %s", p.ID, p.Title)) + "   " + st.Render(g+" "+strings.TrimPrefix(p.Status, "PROPOSAL_STATUS_")),
+		th.Title.Render(fmt.Sprintf("#%d  %s", p.ID, p.Title)) + "   " + st.Render(g+" "+trimProposalStatus(p.Status)),
 	}
 	if p.Summary != "" && p.Summary != p.Title {
 		lines = append(lines, th.Text.Render(p.Summary))
@@ -651,7 +651,7 @@ func upgradeMain(m *Model, width, _ int) mainView {
 		if n.Halt != nil {
 			haltAt = fmt.Sprintf("%s@%d", n.Halt.Name, n.Halt.Height)
 		}
-		phase := cmpOr(n.Phase, "-")
+		phase := cmp.Or(n.Phase, "-")
 		st := th.Text
 		switch n.Phase {
 		case "swap_failed":
@@ -906,7 +906,7 @@ func binaryMain(m *Model, _, _ int) mainView {
 		"",
 		kv(th, "source  ", b.Source),
 		kv(th, "path    ", b.Path),
-		kv(th, "reports ", cmpOr(b.ReportedVersion, "-")),
+		kv(th, "reports ", cmp.Or(b.ReportedVersion, "-")),
 		kv(th, "check   ", b.VersionCheck),
 		kv(th, "size    ", fmtBytes(b.Size)),
 	}
@@ -955,13 +955,6 @@ func (m *Model) streamHint(k streamKind) []string {
 // formatting helpers
 
 func kv(th Theme, k, v string) string { return th.Key.Render(k) + " " + v }
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}
 
 func shortHash(h string) string {
 	if len(h) > 12 {
@@ -1057,5 +1050,5 @@ func coins(cs []coin) string {
 	for i, c := range cs {
 		parts[i] = groupDigits(c.Amount) + c.Denom
 	}
-	return cmpOr(strings.Join(parts, ", "), "-")
+	return cmp.Or(strings.Join(parts, ", "), "-")
 }

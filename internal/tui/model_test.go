@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -196,7 +197,7 @@ func TestLogFollowAndPause(t *testing.T) {
 	var l logBuffer
 	l.follow = true
 	for i := range 30 {
-		l.add(itoa(i), 10)
+		l.add(strconv.Itoa(i), 10)
 	}
 	if w := l.window(10); w[9] != "29" {
 		t.Fatalf("following window ends at %q", w[9])

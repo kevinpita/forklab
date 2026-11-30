@@ -128,17 +128,11 @@ func (m *Model) proposalEditorDone(msg actionMsg) {
 
 func proposalSaveSpec(m *Model) *formSpec {
 	d := m.proposalDraft
-	return &formSpec{title: "Save proposal draft", returnTo: overlayProposal, fields: []fieldSpec{{key: "path", label: "JSON file", kind: fieldText, def: d.Path}, {key: "force", label: "Overwrite", kind: fieldToggle}}, build: func(v values) Command {
-		c := Command{"gov", "write", v["path"], "--document", d.Input.Value()}
-		if v["force"] != "" {
-			c = append(c, "--force")
-		}
-		return c
-	}, submit: func(v values) tea.Cmd {
-		c := Command{"gov", "write", v["path"], "--document", d.Input.Value()}
-		if v["force"] != "" {
-			c = append(c, "--force")
-		}
+	build := func(v values) Command {
+		return withForce(Command{"gov", "write", v["path"], "--document", d.Input.Value()}, v)
+	}
+	return &formSpec{title: "Save proposal draft", returnTo: overlayProposal, fields: []fieldSpec{{key: "path", label: "JSON file", kind: fieldText, def: d.Path}, {key: "force", label: "Overwrite", kind: fieldToggle}}, build: build, submit: func(v values) tea.Cmd {
+		c := build(v)
 		d.Path = v["path"]
 		d.SavedDocument = d.Input.Value()
 		d.Error = ""
@@ -154,11 +148,7 @@ func proposalExportSpec(m *Model) *formSpec {
 	p, _ := m.selectedProposal()
 	id := strconv.FormatUint(p.ID, 10)
 	return &formSpec{title: "Export proposal record", fields: []fieldSpec{{key: "path", label: "JSON file", kind: fieldText, def: "proposal-" + id + ".json"}, {key: "force", label: "Overwrite", kind: fieldToggle}}, build: func(v values) Command {
-		c := Command{"gov", "export", id, v["path"]}
-		if v["force"] != "" {
-			c = append(c, "--force")
-		}
-		return c
+		return withForce(Command{"gov", "export", id, v["path"]}, v)
 	}}
 }
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -172,7 +173,7 @@ func (m *Model) header() string {
 func (m *Model) versions() string {
 	var out []string
 	for _, n := range m.upgradeNodes() {
-		if n.Version != "" && !hasKey(out, n.Version) {
+		if n.Version != "" && !slices.Contains(out, n.Version) {
 			out = append(out, n.Version)
 		}
 	}
@@ -259,7 +260,7 @@ func (m *Model) panelBox(p panelID, w, h int) []string {
 	title := fmt.Sprintf("[%d] %s", int(p)+1, spec.title)
 	right := spec.summary(m)
 	if h == 1 {
-		return []string{m.edge(title, right, w, p == m.panel, "─", "─")}
+		return []string{m.edgeStyled(title, right, w, p == m.panel, false, "─", "─")}
 	}
 	rows := spec.rows(m)
 	inner := max(h-2, 0)
@@ -441,10 +442,6 @@ func (m *Model) box(title, right string, content []string, w, h int, current, ac
 		out = append(out, bs.Render("│")+fit(line, w-2)+bs.Render("│"))
 	}
 	return append(out, bs.Render("╰"+strings.Repeat("─", w-2)+"╯"))
-}
-
-func (m *Model) edge(title, right string, w int, current bool, l, r string) string {
-	return m.edgeStyled(title, right, w, current, false, l, r)
 }
 
 func (m *Model) edgeStyled(title, right string, w int, current, active bool, l, r string) string {
@@ -647,18 +644,25 @@ type paletteItem struct {
 	raw           []string
 }
 
+func parseRawPaletteItem(raw string) (paletteItem, bool) {
+	args, err := splitArgs(raw)
+	if err != nil || len(args) == 0 || !knownCommand(args) {
+		return paletteItem{}, false
+	}
+	args = withoutJSON(args)
+	return paletteItem{label: "Run", detail: Command(args).String(), raw: args}, true
+}
+
 // paletteItems ranks the palette's actions against the query. A query that
 // starts with "forklab" is a raw command; any other query also offers to run
 // itself as one.
 func (m *Model) paletteItems() []paletteItem {
 	q := strings.TrimSpace(m.input.Value())
 	if rest, ok := strings.CutPrefix(q, "forklab"); ok && (rest == "" || rest[0] == ' ') {
-		args, err := splitArgs(rest)
-		if err != nil || len(args) == 0 || !knownCommand(args) {
-			return nil
+		if item, ok := parseRawPaletteItem(rest); ok {
+			return []paletteItem{item}
 		}
-		args = withoutJSON(args)
-		return []paletteItem{{label: "Run", detail: Command(args).String(), raw: args}}
+		return nil
 	}
 	var items []paletteItem
 	for _, b := range m.paletteEntries() {
@@ -677,9 +681,8 @@ func (m *Model) paletteItems() []paletteItem {
 	}
 	items = fuzzyRank(items, q, func(it paletteItem) string { return it.label })
 	if q != "" {
-		if args, err := splitArgs(q); err == nil && knownCommand(args) {
-			args = withoutJSON(args)
-			items = append(items, paletteItem{label: "Run", detail: Command(args).String(), raw: args})
+		if item, ok := parseRawPaletteItem(q); ok {
+			items = append(items, item)
 		}
 	}
 	return items

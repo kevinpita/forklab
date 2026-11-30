@@ -3,6 +3,7 @@ package tui
 import (
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -261,11 +262,9 @@ var catalog = []binding{
 	bind(actRunbookShow, scopeGlobal, "Show a runbook", "ctrl+o").opens(recipeSpec("show")),
 	bind(actRunbookValidate, scopeGlobal, "Validate a runbook", "ctrl+v").opens(recipeSpec("validate")),
 	bind(actPause, scopeGlobal, "Pause at a committed height", "ctrl+p").onlyIf(hasLab).opens(pauseSpec),
-	bind(actResume, scopeGlobal, "Resume a paused chain", "ctrl+s").onlyIf(hasLab).runs(func(m *Model) Command {
-		return Command{"lab", "resume", func() string { l, _ := m.selectedLab(); return l.Name }()}
-	}, "", false),
-	bind(actStore, scopeGlobal, "Inspect raw store bytes", "ctrl+b").onlyIf(chainUp).opens(storeSpec),
-	bind(actExec, scopeGlobal, "Run a chain binary command", "x").onlyIf(chainUp).opens(execSpec),
+	bind(actResume, scopeGlobal, "Resume a paused chain", "ctrl+s").onlyIf(hasLab).runs(labCmd("resume"), "", false),
+	bind(actStore, scopeGlobal, "Inspect raw store bytes", "ctrl+b").onlyIf((*Model).chainUp).opens(storeSpec),
+	bind(actExec, scopeGlobal, "Run a chain binary command", "x").onlyIf((*Model).chainUp).opens(execSpec),
 	bind(actVersion, scopeGlobal, "Show the forklab version", "V").runs(func(*Model) Command { return Command{"version"} }, "", false).shows(),
 	bind(actNextPanel, scopeGlobal, "Next panel", "tab"),
 	bind(actPrevPanel, scopeGlobal, "Previous panel", "shift+tab"),
@@ -315,19 +314,19 @@ var catalog = []binding{
 		runs(func(m *Model) Command { l, _ := m.selectedLab(); return Command{"lab", "checkpoint", "list", l.Name} }, "", false).shows(),
 	bind(actCheckpointDelete, scopeLabs, "Delete checkpoint", "X").onlyIf(hasLab).opens(checkpointSpec("delete")),
 
-	bind(actProposalNew, scopeProposals, "New proposal", "n").foot(10, "new").onlyIf(chainUp).opens(govSubmitSpec),
+	bind(actProposalNew, scopeProposals, "New proposal", "n").foot(10, "new").onlyIf((*Model).chainUp).opens(govSubmitSpec),
 	bind(actProposalExport, scopeProposals, "Export proposal record", "s").foot(12, "export").onlyIf(hasProposal).opens(proposalExportSpec),
 	bind(actProposalClone, scopeProposals, "Clone proposal into draft", "C").foot(13, "clone").onlyIf(hasProposal),
 	bind(actProposalDraft, scopeProposals, "Reopen proposal draft", "E").foot(14, "draft").onlyIf(func(m *Model) bool { return m.proposalDraft != nil }),
-	bind(actProposalSubmitFile, scopeProposals, "Submit saved proposal file", "S").onlyIf(chainUp).opens(proposalSubmitFileSpec),
+	bind(actProposalSubmitFile, scopeProposals, "Submit saved proposal file", "S").onlyIf((*Model).chainUp).opens(proposalSubmitFileSpec),
 	bind(actProposalVote, scopeProposals, "Vote", "v").foot(11, "vote").onlyIf(hasProposal).opens(govVoteSpec),
 
 	bind(actUpgradeRecover, scopeGlobal, "Recover upgrade", "U").foot(9, "recover upgrade").pal().onlyIf(canRecoverUpgrade).opens(upgradeRecoverySpec),
-	bind(actUpgradeSchedule, scopeUpgrades, "Schedule an upgrade", "u").foot(10, "schedule").onlyIf(chainUp).opens(upgradeScheduleSpec),
+	bind(actUpgradeSchedule, scopeUpgrades, "Schedule an upgrade", "u").foot(10, "schedule").onlyIf((*Model).chainUp).opens(upgradeScheduleSpec),
 	bind(actUpgradeCancel, scopeUpgrades, "Cancel the upgrade", "X").foot(11, "cancel").onlyIf(hasPlan).
 		runs(func(*Model) Command { return Command{"upgrade", "cancel"} }, "Cancel upgrade %s through governance?", true),
 
-	bind(actSend, scopeAccounts, "Send tokens", "s").foot(10, "send").onlyIf(chainUp).opens(sendSpec),
+	bind(actSend, scopeAccounts, "Send tokens", "s").foot(10, "send").onlyIf((*Model).chainUp).opens(sendSpec),
 
 	bind(actProfileNew, scopeProfiles, "New profile", "n").foot(10, "new").opens(profileCreateSpec),
 	bind(actProfileImport, scopeProfiles, "Import profile from the chain registry", "i").foot(14, "import").opens(profileImportSpec),
@@ -403,8 +402,6 @@ func profileCmd(verb string) func(*Model) Command {
 	}
 }
 
-func chainUp(m *Model) bool { return m.chainUp() }
-
 func hasLabs(m *Model) bool { return len(m.labs) > 0 }
 
 func noLabs(m *Model) bool { return m.labPhase() == phaseNoLab }
@@ -441,7 +438,7 @@ func profileShown(m *Model) bool {
 func nodeCmd(verb string) func(*Model) Command {
 	return func(m *Model) Command {
 		n, _ := m.selectedNode()
-		return Command{"node", verb, itoa(n.Index)}
+		return Command{"node", verb, strconv.Itoa(n.Index)}
 	}
 }
 
@@ -520,21 +517,12 @@ func (m *Model) scopesWith(o overlayKind) []scope {
 func (m *Model) match(key string) (binding, bool) {
 	for _, sc := range m.scopes() {
 		for _, b := range catalog {
-			if b.scope == sc && hasKey(b.keys, key) && b.enabled(m) {
+			if b.scope == sc && slices.Contains(b.keys, key) && b.enabled(m) {
 				return b, true
 			}
 		}
 	}
 	return binding{}, false
-}
-
-func hasKey(keys []string, key string) bool {
-	for _, k := range keys {
-		if k == key {
-			return true
-		}
-	}
-	return false
 }
 
 // footerBindings are the enabled bindings of the active scopes that rank in

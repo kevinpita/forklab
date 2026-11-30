@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -715,7 +716,7 @@ func (m *Model) formView() []string {
 	case f.running != nil:
 		right = "running"
 	case f.reviewing():
-		right = "step " + itoa(f.stepCount()) + " of " + itoa(f.stepCount()) + " · review"
+		right = "step " + strconv.Itoa(f.stepCount()) + " of " + strconv.Itoa(f.stepCount()) + " · review"
 		lines = append(lines, " "+th.Title.Render("Review"), "")
 		for _, i := range vis {
 			fl := &f.fields[i]
@@ -733,7 +734,7 @@ func (m *Model) formView() []string {
 			lines = append(lines, "   "+th.Key.Render(padRight(fl.label, formLabelW-2))+th.Text.Render(val))
 		}
 	case f.spec.stepped:
-		right = "step " + itoa(f.stepNumber()) + " of " + itoa(f.stepCount())
+		right = "step " + strconv.Itoa(f.stepNumber()) + " of " + strconv.Itoa(f.stepCount())
 		row(f.focus)
 	default:
 		for _, i := range vis {
@@ -841,7 +842,7 @@ func (m *Model) fieldWidget(fl *field, focused bool) string {
 			return th.Text.Render(o.label)
 		}
 		return th.Accent2.Render("‹ ") + th.Val.Render(o.label) + th.Accent2.Render(" ›") +
-			th.Dim.Render("  "+itoa(fl.choice+1)+"/"+itoa(len(fl.opts)))
+			th.Dim.Render("  "+strconv.Itoa(fl.choice+1)+"/"+strconv.Itoa(len(fl.opts)))
 	}
 	return fl.input.View()
 }
