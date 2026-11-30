@@ -42,21 +42,21 @@ func TestMatchHaltReadsRealNodeLogLines(t *testing.T) {
 	}
 }
 
-// upgradedBinary is a copy of the test binary that the fake node treats as
+// upgradedBinary is a copy of fakeNodeBin that the fake node treats as
 // the upgraded release.
 func upgradedBinary(t *testing.T) string {
 	t.Helper()
 	v2 := filepath.Join(t.TempDir(), "fake-node-v2")
-	if err := os.Symlink(os.Args[0], v2); err != nil {
+	if err := os.Symlink(fakeNodeBin, v2); err != nil {
 		t.Fatal(err)
 	}
 	return v2
 }
 
-func versionLog(t *testing.T) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "versions")
-	t.Setenv(versionLogEnv, path)
+func (h *harness) versionLog() string {
+	h.t.Helper()
+	path := filepath.Join(h.t.TempDir(), "versions")
+	h.setEnv(versionLogEnv, path)
 	return path
 }
 
@@ -78,10 +78,10 @@ func swapped(c *supervisor.Client, binary string, indexes ...int) func() bool {
 
 func TestUpgradeSwapsEveryHaltedNode(t *testing.T) {
 	h := newHarness(t)
-	versions := versionLog(t)
-	l := h.lab(2, "--halt", "v2:50", "--halt-delay", "300ms")
+	versions := h.versionLog()
+	l := h.lab(2, "--halt", "v2:50", "--halt-delay", "150ms")
 	v2 := upgradedBinary(t)
-	c := up(t, l)
+	c := h.up(l)
 	plan := &supervisor.Upgrade{Name: "v2", Height: 50, Version: "2.0.0", Binary: v2, AutoSwap: true}
 	if _, err := c.SetUpgrade(plan); err != nil {
 		t.Fatal(err)
@@ -94,8 +94,8 @@ func TestUpgradeSwapsEveryHaltedNode(t *testing.T) {
 	waitUpTo(t, 15*time.Second, "both nodes to be swapped", swapped(c, v2, 0, 1))
 	nodes, _ := c.Status()
 	for i, n := range nodes {
-		if n.PID == pids[i].PID || n.Halt == nil || n.Halt.Name != "v2" || n.Halt.Height != 50 || n.Halt.Binary != os.Args[0] {
-			t.Errorf("node %d = %+v, want a new pid and the halt of %s recorded", i, n, os.Args[0])
+		if n.PID == pids[i].PID || n.Halt == nil || n.Halt.Name != "v2" || n.Halt.Height != 50 || n.Halt.Binary != fakeNodeBin {
+			t.Errorf("node %d = %+v, want a new pid and the halt of %s recorded", i, n, fakeNodeBin)
 		}
 	}
 	specs, err := supervisor.LoadNodes(l.dir)
@@ -113,7 +113,7 @@ func TestUpgradeSwapsEveryHaltedNode(t *testing.T) {
 	old := supervisorPid(t, l)
 	_ = syscall.Kill(old, syscall.SIGKILL)
 	waitFor(t, "old supervisor to die", func() bool { return !alive(old) })
-	c = up(t, l)
+	c = h.up(l)
 	after, err := c.Status()
 	if err != nil {
 		t.Fatal(err)
@@ -130,9 +130,9 @@ func TestUpgradeSwapsEveryHaltedNode(t *testing.T) {
 
 func TestCompleteUpgradeEndsThePlanOnceEveryNodeSwapped(t *testing.T) {
 	h := newHarness(t)
-	l := h.lab(2, "--halt", "v2:50", "--halt-delay", "300ms")
+	l := h.lab(2, "--halt", "v2:50", "--halt-delay", "150ms")
 	v2 := upgradedBinary(t)
-	c := up(t, l)
+	c := h.up(l)
 	plan := &supervisor.Upgrade{Name: "v2", Height: 50, Version: "2.0.0", Binary: v2, AutoSwap: true}
 	if _, err := c.SetUpgrade(plan); err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestCompleteUpgradeEndsThePlanOnceEveryNodeSwapped(t *testing.T) {
 	old := supervisorPid(t, l)
 	_ = syscall.Kill(old, syscall.SIGKILL)
 	waitFor(t, "old supervisor to die", func() bool { return !alive(old) })
-	c = up(t, l)
+	c = h.up(l)
 	if st, err := c.Upgrade(); err != nil || st.Upgrade != nil || st.Completed == nil || st.Completed.Name != "v2" || st.Nodes[0].Upgrade != supervisor.SwapNone {
 		t.Errorf("after restart = %+v, %v; want v2 completed and nothing pending", st, err)
 	}
@@ -221,10 +221,10 @@ func TestUpgradeRegisteredAfterTheHaltSwapsAndClearing(t *testing.T) {
 
 func TestUpgradeFinishesUnderANewSupervisorAfterKill9(t *testing.T) {
 	h := newHarness(t)
-	versions := versionLog(t)
-	l := h.lab(1, "--halt", "v2:50", "--halt-delay", "1s")
+	versions := h.versionLog()
+	l := h.lab(1, "--halt", "v2:50", "--halt-delay", "400ms")
 	v2 := upgradedBinary(t)
-	c := up(t, l)
+	c := h.up(l)
 	if _, err := c.SetUpgrade(&supervisor.Upgrade{Name: "v2", Height: 50, Version: "2.0.0", Binary: v2, AutoSwap: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestUpgradeFinishesUnderANewSupervisorAfterKill9(t *testing.T) {
 		return err == nil && len(live) == 0 && strings.Contains(logOf(l, 0), "NEEDED at height")
 	})
 
-	c = up(t, l)
+	c = h.up(l)
 	waitUpTo(t, 15*time.Second, "new supervisor to swap the node", swapped(c, v2, 0))
 	if data, _ := os.ReadFile(versions); string(data) != "0 2.0.0\n" {
 		t.Errorf("recorded versions = %q, want the single swap", data)
@@ -248,7 +248,7 @@ func TestUpgradeStopsAHaltedNodeThatStaysUp(t *testing.T) {
 	h := newHarness(t)
 	l := h.lab(1, "--halt", "v2:50", "--halt-stay")
 	v2 := upgradedBinary(t)
-	c := up(t, l)
+	c := h.up(l)
 	if _, err := c.SetUpgrade(&supervisor.Upgrade{Name: "v2", Height: 50, Version: "2.0.0", Binary: v2, AutoSwap: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -265,9 +265,10 @@ func TestUpgradeStopsAHaltedNodeThatStaysUp(t *testing.T) {
 // the next supervisor to swap.
 func TestUpgradeSurvivesKill9BetweenHaltAndSwap(t *testing.T) {
 	h := newHarness(t)
+	h.setEnv(haltWaitEnv, "2s")
 	l := h.lab(1, "--halt", "v2:50", "--halt-stay")
 	v2 := upgradedBinary(t)
-	c := up(t, l)
+	c := h.up(l)
 	if _, err := c.SetUpgrade(&supervisor.Upgrade{Name: "v2", Height: 50, Version: "2.0.0", Binary: v2, AutoSwap: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +285,8 @@ func TestUpgradeSurvivesKill9BetweenHaltAndSwap(t *testing.T) {
 		t.Fatalf("node %d died before the swap", pid)
 	}
 
-	c = up(t, l)
+	h.setEnv(haltWaitEnv, "250ms")
+	c = h.up(l)
 	waitUpTo(t, 20*time.Second, "new supervisor to swap the halted node", swapped(c, v2, 0))
 	if nodes, _ := c.Status(); nodes[0].PID == pid {
 		t.Errorf("node kept pid %d, want a restart on %s", pid, v2)
@@ -295,13 +297,13 @@ func TestUpgradeTwiceInOneSupervisor(t *testing.T) {
 	h := newHarness(t)
 	// Each release halts on the next plan later than the probe that trusts
 	// it, as a chain that reaches the next plan height later would.
-	l := h.lab(1, "--halt", "v2:50,v3:80", "--halt-delay", "1500ms")
+	l := h.lab(1, "--halt", "v2:50,v3:80", "--halt-delay", "1300ms")
 	v2 := upgradedBinary(t)
 	v3 := filepath.Join(t.TempDir(), "fake-node-v3")
-	if err := os.Symlink(os.Args[0], v3); err != nil {
+	if err := os.Symlink(fakeNodeBin, v3); err != nil {
 		t.Fatal(err)
 	}
-	c := up(t, l)
+	c := h.up(l)
 	if _, err := c.SetUpgrade(&supervisor.Upgrade{Name: "v2", Height: 50, Version: "2.0.0", Binary: v2, AutoSwap: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -324,13 +326,13 @@ func TestUpgradeTwiceInOneSupervisor(t *testing.T) {
 // re-arming the old halt and stopping them again.
 func TestFailedSwapRecoveredByHandStaysRecovered(t *testing.T) {
 	h := newHarness(t)
-	l := h.lab(2, "--halt", "v2:50", "--halt-delay", "300ms")
+	l := h.lab(2, "--halt", "v2:50", "--halt-delay", "150ms")
 	v2 := upgradedBinary(t)
 	bad := filepath.Join(t.TempDir(), "bad-node")
 	if err := os.WriteFile(bad, []byte("#!/bin/sh\necho 'bad binary refuses to start' >&2\nexit 3\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	c := up(t, l)
+	c := h.up(l)
 	if _, err := c.SetUpgrade(&supervisor.Upgrade{Name: "v2", Height: 50, Version: "2.0.0", Binary: bad, AutoSwap: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +366,7 @@ func TestFailedSwapRecoveredByHandStaysRecovered(t *testing.T) {
 	// halts of the old binary on disk; the next one must not act on them.
 	stale := map[string]any{
 		"plan":  map[string]any{"name": "v2", "height": 50, "version": "2.0.0", "binary": bad, "auto_swap": true},
-		"halts": map[string]any{"0": supervisor.Halt{Name: "v2", Height: 50, Binary: os.Args[0]}, "1": supervisor.Halt{Name: "v2", Height: 50, Binary: os.Args[0]}},
+		"halts": map[string]any{"0": supervisor.Halt{Name: "v2", Height: 50, Binary: fakeNodeBin}, "1": supervisor.Halt{Name: "v2", Height: 50, Binary: fakeNodeBin}},
 	}
 	data, _ := json.Marshal(stale)
 	if err := os.WriteFile(supervisor.Paths{Dir: l.dir}.Upgrade(), data, 0o644); err != nil {
@@ -374,8 +376,8 @@ func TestFailedSwapRecoveredByHandStaysRecovered(t *testing.T) {
 	old := supervisorPid(t, l)
 	_ = syscall.Kill(old, syscall.SIGKILL)
 	waitFor(t, "old supervisor to die", func() bool { return !alive(old) })
-	c = up(t, l)
-	time.Sleep(2 * time.Second)
+	c = h.up(l)
+	time.Sleep(300 * time.Millisecond)
 	nodes, err = c.Status()
 	if err != nil {
 		t.Fatal(err)
@@ -395,7 +397,7 @@ func cosmovisorLab(h *harness, n int, nodeArgs ...string) *lab {
 	h.t.Helper()
 	l := h.lab(n, nodeArgs...)
 	for i := range l.specs {
-		l.specs[i].Cosmovisor = &supervisor.Cosmovisor{Path: os.Args[0], Name: "fake-node"}
+		l.specs[i].Cosmovisor = &supervisor.Cosmovisor{Path: fakeNodeBin, Name: "fake-node"}
 	}
 	if err := supervisor.SaveNodes(l.dir, l.specs); err != nil {
 		h.t.Fatal(err)
@@ -425,10 +427,10 @@ func chainProcesses(l *lab) int {
 // under the lower-cased name.
 func TestCosmovisorSwapsThePlacedBinaryAndKillLeavesNoChainProcess(t *testing.T) {
 	h := newHarness(t)
-	versions := versionLog(t)
-	l := cosmovisorLab(h, 2, "--halt", "V2:50", "--halt-delay", "300ms")
+	versions := h.versionLog()
+	l := cosmovisorLab(h, 2, "--halt", "V2:50", "--halt-delay", "150ms")
 	v2 := upgradedBinary(t)
-	c := up(t, l)
+	c := h.up(l)
 	if _, err := c.SetUpgrade(&supervisor.Upgrade{Name: "V2", Height: 50, Version: "2.0.0", Binary: v2, AutoSwap: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +457,7 @@ func TestCosmovisorSwapsThePlacedBinaryAndKillLeavesNoChainProcess(t *testing.T)
 	old := supervisorPid(t, l)
 	_ = syscall.Kill(old, syscall.SIGKILL)
 	waitFor(t, "old supervisor to die", func() bool { return !alive(old) })
-	c = up(t, l)
+	c = h.up(l)
 	after, err := c.Status()
 	if err != nil {
 		t.Fatal(err)
@@ -477,9 +479,9 @@ func TestCosmovisorSwapsThePlacedBinaryAndKillLeavesNoChainProcess(t *testing.T)
 
 func TestCosmovisorWithoutThePlanBinaryHaltsUntilItIsDelivered(t *testing.T) {
 	h := newHarness(t)
-	l := cosmovisorLab(h, 2, "--halt", "v2:50", "--halt-delay", "300ms")
+	l := cosmovisorLab(h, 2, "--halt", "v2:50", "--halt-delay", "150ms")
 	v2 := upgradedBinary(t)
-	c := up(t, l)
+	c := h.up(l)
 	if _, err := c.SetUpgrade(&supervisor.Upgrade{Name: "v2", Height: 50, Version: "2.0.0", Binary: v2}); err != nil {
 		t.Fatal(err)
 	}

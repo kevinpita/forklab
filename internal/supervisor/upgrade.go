@@ -351,7 +351,7 @@ func (s *supervisor) swap(n *node, up Upgrade) {
 	if p := n.running(); p != nil {
 		select {
 		case <-p.gone:
-		case <-time.After(haltExitWait):
+		case <-time.After(s.haltExitWait):
 		}
 	}
 	n.ops.Lock()

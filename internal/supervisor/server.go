@@ -33,6 +33,9 @@ type Options struct {
 	RecordVersion func(index int, version string) error
 	// Log defaults to stderr, which the spawner points at supervisor.log.
 	Log io.Writer
+	// HaltExitWait overrides how long a halted node gets to exit on its own
+	// before an auto-swap stops it. Zero uses the default (5s).
+	HaltExitWait time.Duration
 }
 
 // killTimeout bounds the wait after SIGKILL; the kernel ends the process at
@@ -45,6 +48,7 @@ type supervisor struct {
 	nodes         []*node
 	forward       LineSubscriber
 	recordVersion func(index int, version string) error
+	haltExitWait  time.Duration
 
 	// upgrade is the pending upgrade and completed the last one every node
 	// was swapped to, both mirrored in upgrade.json.
@@ -82,7 +86,11 @@ func Run(ctx context.Context, opts Options) error {
 	if logw == nil {
 		logw = os.Stderr
 	}
-	s := &supervisor{paths: Paths{labDir}, log: log.New(logw, "", log.LstdFlags|log.Lmicroseconds), quit: make(chan struct{}), stop: make(chan struct{}), forward: opts.Subscriber, recordVersion: opts.RecordVersion}
+	wait := opts.HaltExitWait
+	if wait <= 0 {
+		wait = haltExitWait
+	}
+	s := &supervisor{paths: Paths{labDir}, log: log.New(logw, "", log.LstdFlags|log.Lmicroseconds), quit: make(chan struct{}), stop: make(chan struct{}), forward: opts.Subscriber, recordVersion: opts.RecordVersion, haltExitWait: wait}
 
 	lock, err := TryLock(s.paths.Lock())
 	if errors.Is(err, ErrLocked) {

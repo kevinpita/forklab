@@ -20,13 +20,45 @@ import (
 	"github.com/kevinpita/forklab/internal/supervisor"
 )
 
-// harness gives one test its own FORKLAB_HOME.
-type harness struct{ t *testing.T }
+// harness gives one test its own isolated lab environment and child spawner.
+type harness struct {
+	t   *testing.T
+	env []string
+}
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	t.Setenv("FORKLAB_HOME", filepath.Join(t.TempDir(), "forklab-home"))
-	return &harness{t: t}
+	t.Parallel()
+	return &harness{t: t, env: []string{haltWaitEnv + "=250ms"}}
+}
+
+func (h *harness) setEnv(key, value string) {
+	prefix := key + "="
+	for i, kv := range h.env {
+		if strings.HasPrefix(kv, prefix) {
+			h.env[i] = prefix + value
+			return
+		}
+	}
+	h.env = append(h.env, prefix+value)
+}
+
+func (h *harness) spawner(labDir string) (*exec.Cmd, error) {
+	cmd, err := testSpawner(labDir)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Env = append(cmd.Env, h.env...)
+	return cmd, nil
+}
+
+func (h *harness) up(l *lab) *supervisor.Client {
+	h.t.Helper()
+	c, err := supervisor.EnsureRunning(context.Background(), l.dir, h.spawner)
+	if err != nil {
+		h.t.Fatalf("EnsureRunning: %v", err)
+	}
+	return c
 }
 
 type lab struct {
@@ -48,7 +80,7 @@ func (h *harness) lab(n int, nodeArgs ...string) *lab {
 		l.specs = append(l.specs, supervisor.NodeSpec{
 			Index:   i,
 			Name:    "node" + strconv.Itoa(i),
-			Binary:  os.Args[0],
+			Binary:  fakeNodeBin,
 			Args:    append([]string{"fake-node", "--home", home}, nodeArgs...),
 			Home:    home,
 			LogPath: filepath.Join(home, "node.log"),
@@ -189,7 +221,7 @@ func TestSupervisorOutlivesTheClientThatStartedIt(t *testing.T) {
 		t.Fatalf("after the client exited: %v", err)
 	}
 	nodes, err := c.Status()
-	if err != nil || len(nodes) != 1 || nodes[0].State != supervisor.StateStopped || nodes[0].Binary != os.Args[0] {
+	if err != nil || len(nodes) != 1 || nodes[0].State != supervisor.StateStopped || nodes[0].Binary != fakeNodeBin {
 		t.Fatalf("status = %+v, %v", nodes, err)
 	}
 	if !alive(supervisorPid(t, l)) {
@@ -243,7 +275,7 @@ func TestNodeLifecycle(t *testing.T) {
 		t.Fatalf("status = %+v, %v", nodes, err)
 	}
 	for _, n := range nodes {
-		if n.State != supervisor.StateStopped || n.PID != 0 || n.Binary != os.Args[0] {
+		if n.State != supervisor.StateStopped || n.PID != 0 || n.Binary != fakeNodeBin {
 			t.Fatalf("fresh node = %+v, want stopped", n)
 		}
 	}
@@ -354,7 +386,7 @@ func TestNewSupervisorAdoptsNodesAfterKill9(t *testing.T) {
 	}
 	for i, n := range nodes {
 		want := started[i]
-		if n.State != supervisor.StateRunning || !n.Adopted || n.PID != want.PID || n.Binary != os.Args[0] {
+		if n.State != supervisor.StateRunning || !n.Adopted || n.PID != want.PID || n.Binary != fakeNodeBin {
 			t.Errorf("node %d = %+v, want adopted pid %d", i, n, want.PID)
 		}
 		if n.StartedAt == nil || !n.StartedAt.Equal(*want.StartedAt) {
@@ -413,7 +445,7 @@ func TestRestartWithBinaryOverridePersists(t *testing.T) {
 	c := up(t, l)
 	pid := mustStart(t, c, l, supervisor.All)[0].PID
 	v2 := filepath.Join(t.TempDir(), "fake-node-v2")
-	if err := os.Symlink(os.Args[0], v2); err != nil {
+	if err := os.Symlink(fakeNodeBin, v2); err != nil {
 		t.Fatal(err)
 	}
 
@@ -443,12 +475,10 @@ func TestRestartWithBinaryOverridePersists(t *testing.T) {
 	}
 }
 
-// Only later restarts are timed: the first stops a -race fake node, which
-// sleeps a second at exit.
 func TestRestartOnABinaryThatExitsAtOnceKeepsTheOldOne(t *testing.T) {
 	h := newHarness(t)
 	l := h.lab(1)
-	c := up(t, l)
+	c := h.up(l)
 	mustStart(t, c, l, supervisor.All)
 	bad := filepath.Join(t.TempDir(), "bad-node")
 	if err := os.WriteFile(bad, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
@@ -457,15 +487,15 @@ func TestRestartOnABinaryThatExitsAtOnceKeepsTheOldOne(t *testing.T) {
 	for i := range 10 {
 		start := time.Now()
 		nodes, err := c.Restart("0", bad, "", 5*time.Second)
-		if err == nil || !strings.Contains(err.Error(), "keeping "+os.Args[0]) {
+		if err == nil || !strings.Contains(err.Error(), "keeping "+fakeNodeBin) {
 			t.Fatalf("restart %d on %s: %v, %+v; want it refused", i, bad, err, nodes)
 		}
-		if took := time.Since(start); i > 0 && took > 900*time.Millisecond {
+		if took := time.Since(start); took > 900*time.Millisecond {
 			t.Fatalf("restart %d took %s; an instant exit should not wait out the probe", i, took)
 		}
 		specs, err := supervisor.LoadNodes(l.dir)
-		if err != nil || specs[0].Binary != os.Args[0] {
-			t.Fatalf("nodes.json binary = %q, %v; want %s", specs[0].Binary, err, os.Args[0])
+		if err != nil || specs[0].Binary != fakeNodeBin {
+			t.Fatalf("nodes.json binary = %q, %v; want %s", specs[0].Binary, err, fakeNodeBin)
 		}
 	}
 }
@@ -548,8 +578,6 @@ func TestSubscriberSeesNodeLinesAndSignalExitLeavesNodesRunning(t *testing.T) {
 	h := newHarness(t)
 	l := h.lab(1)
 	sub := &lineLog{}
-	// The in-process supervisor spawns nodes with this process's environment.
-	t.Setenv(childEnv, "1")
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -713,23 +741,23 @@ func TestSubscriberMissesNoLineAcrossSupervisorRestart(t *testing.T) {
 	h := newHarness(t)
 	l := h.lab(1)
 	sublog := filepath.Join(t.TempDir(), "sublog")
-	t.Setenv(sublogEnv, sublog)
-	c := up(t, l)
+	h.setEnv(sublogEnv, sublog)
+	c := h.up(l)
 	pid := mustStart(t, c, l, supervisor.All)[0].PID
 	waitFor(t, "the subscriber to see ticks", func() bool { return len(ticksOf(sublogLines(sublog), 0)) >= 3 })
 
 	old := supervisorPid(t, l)
 	_ = syscall.Kill(old, syscall.SIGKILL)
 	waitFor(t, "old supervisor to die", func() bool { return !alive(old) })
-	time.Sleep(400 * time.Millisecond)
-	c = up(t, l)
+	time.Sleep(250 * time.Millisecond)
+	c = h.up(l)
 	if nodes, _ := c.Status(); nodes[0].PID != pid || !nodes[0].Adopted {
 		t.Fatalf("node was not adopted: %+v", nodes[0])
 	}
 	var ticks []int
 	waitFor(t, "ticks after adoption", func() bool {
 		ticks = ticksOf(sublogLines(sublog), 0)
-		return len(ticks) > 0 && ticks[len(ticks)-1] >= 20
+		return len(ticks) > 0 && ticks[len(ticks)-1] >= 15
 	})
 	next := 0
 	for _, n := range ticks {
@@ -752,8 +780,8 @@ func TestNodeDyingWhileUnsupervisedIsReportedExited(t *testing.T) {
 	h := newHarness(t)
 	l := h.lab(1)
 	sublog := filepath.Join(t.TempDir(), "sublog")
-	t.Setenv(sublogEnv, sublog)
-	c := up(t, l)
+	h.setEnv(sublogEnv, sublog)
+	c := h.up(l)
 	pid := mustStart(t, c, l, supervisor.All)[0].PID
 	waitFor(t, "the subscriber to see ticks", func() bool { return len(ticksOf(sublogLines(sublog), 0)) >= 2 })
 
@@ -765,7 +793,7 @@ func TestNodeDyingWhileUnsupervisedIsReportedExited(t *testing.T) {
 	}
 	waitFor(t, "node to crash", func() bool { return !alive(pid) })
 
-	c = up(t, l)
+	c = h.up(l)
 	nodes, err := c.Status()
 	if err != nil || nodes[0].State != supervisor.StateExited || nodes[0].ExitCode != nil || nodes[0].ExitedAt == nil {
 		t.Fatalf("node = %+v, %v; want exited with unknown code", nodes[0], err)
