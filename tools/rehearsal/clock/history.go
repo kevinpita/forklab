@@ -20,11 +20,11 @@ const (
 
 // Settings records the immutable clock and validator identity of a staged rehearsal.
 type Settings struct {
-	ChainID   string                 `json:"chain_id"`
-	Height    int64                  `json:"first_height"`
-	Time      time.Time              `json:"first_time"`
-	Addresses [validatorCount]string `json:"validator_addresses"`
-	Rate      int                    `json:"rate"`
+	ChainID     string                 `json:"chain_id"`
+	FirstHeight int64                  `json:"first_height"`
+	FirstTime   time.Time              `json:"first_time"`
+	Addresses   [validatorCount]string `json:"validator_addresses"`
+	Rate        int                    `json:"rate"`
 }
 
 type stamp struct {
@@ -32,52 +32,52 @@ type stamp struct {
 	Time   time.Time `json:"timestamp"`
 }
 
-type history struct {
-	file     *os.File
-	config   Settings
-	stop     context.CancelCauseFunc
-	mu       sync.Mutex
-	times    []time.Time
-	origin   time.Time
-	base     time.Time
-	writeErr error
+type clockHistory struct {
+	file          *os.File
+	config        Settings
+	stop          context.CancelCauseFunc
+	mu            sync.Mutex
+	times         []time.Time
+	wallOrigin    time.Time
+	virtualOrigin time.Time
+	writeErr      error
 }
 
-func openHistory(path string, config Settings, stop context.CancelCauseFunc) (*history, error) {
+func openHistory(path string, config Settings, stop context.CancelCauseFunc) (*clockHistory, error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	c := &history{file: file, config: config, stop: stop}
-	if err := c.restore(); err != nil {
+	h := &clockHistory{file: file, config: config, stop: stop}
+	if err := h.restore(); err != nil {
 		_ = file.Close()
 		return nil, fmt.Errorf("clock history %s: %w", path, err)
 	}
-	return c, nil
+	return h, nil
 }
 
-func (c *history) restore() error {
-	info, err := c.file.Stat()
+func (h *clockHistory) restore() error {
+	info, err := h.file.Stat()
 	if err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || !owned(info) {
 		return errors.New("expected a private regular file owned by the lab user")
 	}
-	if err := syscall.Flock(int(c.file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := syscall.Flock(int(h.file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fmt.Errorf("lock signer history (only one signer may run per lab): %w", err)
 	}
 
-	reader := bufio.NewReader(c.file)
+	reader := bufio.NewReader(h.file)
 	var offset int64
 	for {
 		line, err := reader.ReadSlice('\n')
 		if errors.Is(err, io.EOF) {
 			if len(line) != 0 {
-				if err := c.file.Truncate(offset); err != nil {
+				if err := h.file.Truncate(offset); err != nil {
 					return err
 				}
-				if err := c.file.Sync(); err != nil {
+				if err := h.file.Sync(); err != nil {
 					return err
 				}
 			}
@@ -91,8 +91,8 @@ func (c *history) restore() error {
 			if err := json.Unmarshal(line, &stored); err != nil {
 				return err
 			}
-			stored.Time = stored.Time.UTC()
-			if stored != c.config {
+			stored.FirstTime = stored.FirstTime.UTC()
+			if stored != h.config {
 				return errors.New("settings do not match the staged rehearsal")
 			}
 		} else {
@@ -100,81 +100,81 @@ func (c *history) restore() error {
 			if err := json.Unmarshal(line, &entry); err != nil {
 				return err
 			}
-			last := c.last()
+			last := h.last()
 			if entry.Height <= last.Height || entry.Height-last.Height != 1 || entry.Time.Before(last.Time.Add(minStep)) {
 				return fmt.Errorf("invalid clock record at vote height %d", entry.Height)
 			}
-			c.times = append(c.times, entry.Time.UTC())
+			h.times = append(h.times, entry.Time.UTC())
 		}
 		offset += int64(len(line))
 	}
 	return nil
 }
 
-func (c *history) initHeader(dataDir *os.File) error {
-	info, err := c.file.Stat()
+func (h *clockHistory) initHeader(dataDir *os.File) error {
+	info, err := h.file.Stat()
 	if err != nil || info.Size() != 0 {
 		return err
 	}
-	if err := c.append(c.config); err != nil {
+	if err := h.append(h.config); err != nil {
 		return err
 	}
 	return dataDir.Sync()
 }
 
-func (c *history) append(record any) error {
-	if err := json.NewEncoder(c.file).Encode(record); err != nil {
+func (h *clockHistory) append(record any) error {
+	if err := json.NewEncoder(h.file).Encode(record); err != nil {
 		return err
 	}
-	return c.file.Sync()
+	return h.file.Sync()
 }
 
-func (c *history) last() stamp {
-	if n := len(c.times); n > 0 {
-		return stamp{Height: c.config.Height + int64(n-1), Time: c.times[n-1]}
+func (h *clockHistory) last() stamp {
+	if n := len(h.times); n > 0 {
+		return stamp{Height: h.config.FirstHeight + int64(n-1), Time: h.times[n-1]}
 	}
-	return stamp{Height: c.config.Height - 1, Time: c.config.Time}
+	return stamp{Height: h.config.FirstHeight - 1, Time: h.config.FirstTime}
 }
 
-func (c *history) allowsProposal(height int64) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return height >= c.config.Height && height-c.last().Height <= 1
+func (h *clockHistory) allowsProposal(height int64) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return height >= h.config.FirstHeight && height-h.last().Height <= 1
 }
 
-func (c *history) voteTime(height int64) (time.Time, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.writeErr != nil {
-		return time.Time{}, c.writeErr
+func (h *clockHistory) voteTime(height int64) (time.Time, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.writeErr != nil {
+		return time.Time{}, h.writeErr
 	}
-	last := c.last()
+	last := h.last()
 	switch {
-	case height < c.config.Height || height-last.Height > 1:
+	case height < h.config.FirstHeight || height-last.Height > 1:
 		return time.Time{}, fmt.Errorf("vote height %d is outside the local clock history", height)
 	case height <= last.Height:
-		return c.times[height-c.config.Height], nil
+		return h.times[height-h.config.FirstHeight], nil
 	}
 
 	now := time.Now()
 	next := last.Time.Add(minStep)
-	if c.origin.IsZero() {
-		c.origin, c.base = now, next
+	if h.wallOrigin.IsZero() {
+		h.wallOrigin, h.virtualOrigin = now, next
 	} else {
-		elapsed := now.Sub(c.origin)
-		rate := int64(c.config.Rate)
+		elapsed := now.Sub(h.wallOrigin)
+		rate := int64(h.config.Rate)
 		// Scaling the two parts separately avoids time.Duration overflow at high rates.
-		running := time.Unix(c.base.Unix()+int64(elapsed/time.Second)*rate,
-			int64(c.base.Nanosecond())+int64(elapsed%time.Second)*rate).UTC()
+		running := time.Unix(h.virtualOrigin.Unix()+int64(elapsed/time.Second)*rate,
+			int64(h.virtualOrigin.Nanosecond())+int64(elapsed%time.Second)*rate).UTC()
 		if running.After(next) {
 			next = running
 		}
 	}
-	if err := c.append(stamp{Height: height, Time: next}); err != nil {
-		c.writeErr = fmt.Errorf("persist virtual vote time for height %d: %w", height, err)
-		c.stop(c.writeErr)
-		return time.Time{}, c.writeErr
+	if err := h.append(stamp{Height: height, Time: next}); err != nil {
+		h.writeErr = fmt.Errorf("persist virtual vote time for height %d: %w", height, err)
+		h.stop(h.writeErr)
+		return time.Time{}, h.writeErr
 	}
-	c.times = append(c.times, next)
+	h.times = append(h.times, next)
 	return next, nil
 }

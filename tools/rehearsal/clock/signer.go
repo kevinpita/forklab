@@ -44,7 +44,7 @@ func Serve(ctx context.Context, labDir string, nodeHomes []string, ready func() 
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	lab, err := existingHome(labDir)
+	lab, err := existingLocalDir(labDir)
 	if err != nil {
 		return err
 	}
@@ -55,7 +55,7 @@ func Serve(ctx context.Context, labDir string, nodeHomes []string, ready func() 
 
 	var homes [validatorCount]string
 	for i, path := range nodeHomes {
-		home, err := existingHome(path)
+		home, err := existingLocalDir(path)
 		if err != nil {
 			return err
 		}
@@ -113,7 +113,7 @@ func Serve(ctx context.Context, labDir string, nodeHomes []string, ready func() 
 	return context.Cause(ctx)
 }
 
-func existingHome(path string) (string, error) {
+func existingLocalDir(path string) (string, error) {
 	if path == "" {
 		return "", errors.New("empty rehearsal path")
 	}
@@ -160,10 +160,10 @@ func loadSettings(lab string) (Settings, error) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		return Settings{}, fmt.Errorf("read %s: %w", path, err)
 	}
-	if config.ChainID != chainID || config.Height < 2 || config.Time.IsZero() || config.Time.Year() < 1 || config.Rate < 1 || config.Rate > 1000 {
+	if config.ChainID != chainID || config.FirstHeight < 2 || config.FirstTime.IsZero() || config.FirstTime.Year() < 1 || config.Rate < 1 || config.Rate > 1000 {
 		return Settings{}, fmt.Errorf("invalid XRPL EVM testnet rehearsal clock settings in %s", path)
 	}
-	config.Time = config.Time.UTC()
+	config.FirstTime = config.FirstTime.UTC()
 	for i, address := range config.Addresses {
 		decoded, err := hex.DecodeString(address)
 		if err != nil || len(decoded) != 20 {
@@ -181,13 +181,13 @@ func loadSettings(lab string) (Settings, error) {
 
 type signer struct {
 	*privval.FilePV
-	clock   *history
+	clock   *clockHistory
 	dataDir *os.File
 }
 
 var _ types.PrivValidator = (*signer)(nil)
 
-func loadSigner(home, address string, clock *history) (*signer, error) {
+func loadSigner(home, address string, clock *clockHistory) (*signer, error) {
 	keyPath := filepath.Join(home, "config", "priv_validator_key.json")
 	keyData, err := readLocal(keyPath, 0o077)
 	if err != nil {
@@ -229,9 +229,9 @@ func loadSigner(home, address string, clock *history) (*signer, error) {
 	return &signer{FilePV: pv, clock: clock, dataDir: dataDir}, nil
 }
 
-func validateSignState(pv *privval.FilePV, clock *history) error {
+func validateSignState(pv *privval.FilePV, clock *clockHistory) error {
 	state := pv.LastSignState
-	if state.Height < clock.config.Height-1 || state.Round < 0 || len(state.SignBytes) == 0 || !pv.Key.PubKey.VerifySignature(state.SignBytes, state.Signature) {
+	if state.Height < clock.config.FirstHeight-1 || state.Round < 0 || len(state.SignBytes) == 0 || !pv.Key.PubKey.VerifySignature(state.SignBytes, state.Signature) {
 		return errors.New("invalid local validator signing state")
 	}
 	switch state.Step {
@@ -251,11 +251,11 @@ func validateSignState(pv *privval.FilePV, clock *history) error {
 			vote.Height != state.Height || vote.Round != int64(state.Round) || vote.Type != typ {
 			return errors.New("invalid local vote signing state")
 		}
-		if state.Height == clock.config.Height-1 {
-			if state.Step != stepPrecommit || state.Round != 0 || vote.BlockID == nil || !vote.Timestamp.Equal(clock.config.Time) {
+		if state.Height == clock.config.FirstHeight-1 {
+			if state.Step != stepPrecommit || state.Round != 0 || vote.BlockID == nil || !vote.Timestamp.Equal(clock.config.FirstTime) {
 				return errors.New("anchor signature does not match the staged rehearsal")
 			}
-		} else if state.Height > clock.last().Height || !vote.Timestamp.Equal(clock.times[state.Height-clock.config.Height]) {
+		} else if state.Height > clock.last().Height || !vote.Timestamp.Equal(clock.times[state.Height-clock.config.FirstHeight]) {
 			return errors.New("vote signing state does not match the rehearsal clock history")
 		}
 	default:

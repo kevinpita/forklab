@@ -70,7 +70,7 @@ func TestSyntheticAnchorSeedsFirstRealBlockAndSigningState(t *testing.T) {
 	stateDB := cmtdb.NewMemDB()
 	t.Cleanup(func() { _ = stateDB.Close() })
 	states := cmstate.NewStore(stateDB, cmstate.StoreOptions{})
-	var signers [nodeCount]localSigner
+	var signers [validatorCount]localSigner
 	for i := range signers {
 		key := cmted25519.GenPrivKey()
 		signers[i] = localSigner{key: key, pub: key.PubKey().(cmted25519.PubKey), statePath: filepath.Join(t.TempDir(), "priv_validator_state.json")}

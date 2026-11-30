@@ -70,9 +70,9 @@ func owned(info os.FileInfo) bool {
 	return info.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid())
 }
 
-// Prepare removes a stale Comet signer socket. Call it before spawning a stopped node, not concurrently with a spawn.
-func Prepare(nodeHome string) error {
-	home, err := existingHome(nodeHome)
+// PrepareSocket removes a stale Comet signer socket. Call it before spawning a stopped node, not concurrently with a spawn.
+func PrepareSocket(nodeHome string) error {
+	home, err := existingLocalDir(nodeHome)
 	if err != nil {
 		return err
 	}

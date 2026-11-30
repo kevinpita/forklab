@@ -37,7 +37,7 @@ type lab struct {
 func stagedLab(t *testing.T) lab {
 	t.Helper()
 	lab := lab{dir: t.TempDir()}
-	config := clock.Settings{ChainID: testChain, Height: first, Time: startTime, Rate: rate}
+	config := clock.Settings{ChainID: testChain, FirstHeight: first, FirstTime: startTime, Rate: rate}
 	for i := range 4 {
 		home := filepath.Join(lab.dir, fmt.Sprintf("node%d", i))
 		for _, part := range []string{"config", "data"} {
@@ -103,7 +103,7 @@ func (lab lab) start(t *testing.T) func() {
 
 func startNode(t *testing.T, home string, leaveSocket bool) (*privval.SignerClient, func()) {
 	t.Helper()
-	if err := clock.Prepare(home); err != nil {
+	if err := clock.PrepareSocket(home); err != nil {
 		t.Fatal(err)
 	}
 	path := strings.TrimPrefix(clock.Address(home), "unix://")

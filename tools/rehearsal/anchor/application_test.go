@@ -70,7 +70,7 @@ func TestPrepareAppRetainsOperatorsAndProposals(t *testing.T) {
 		map[string][]string{staking.BondedPoolName: {authtypes.Minter}, staking.NotBondedPoolName: nil}, acc, "ethm", authority)
 	bk := bankkeeper.NewBaseKeeper(cdc, runtime.NewKVStoreService(keys["bank"]), ak, nil, authority, logger)
 	sk := stakingkeeper.NewKeeper(cdc, runtime.NewKVStoreService(keys["staking"]), ak, bk, authority, val, cons)
-	lk := slashingkeeper.NewKeeper(cdc, nil, runtime.NewKVStoreService(keys["slashing"]), sk, authority)
+	slashingKeeper := slashingkeeper.NewKeeper(cdc, nil, runtime.NewKVStoreService(keys["slashing"]), sk, authority)
 	rs, db := open()
 	clock := time.Date(2026, 3, 12, 5, 12, 20, 123, time.UTC)
 	ctx := sdk.NewContext(rs, cmtproto.Header{ChainID: chainID, Height: 1, Time: clock}, false, logger)
@@ -118,11 +118,11 @@ func TestPrepareAppRetainsOperatorsAndProposals(t *testing.T) {
 			func() error { return sk.SetValidatorByConsAddr(ctx, validator) },
 			func() error { return sk.SetValidatorByPowerIndex(ctx, validator) },
 			func() error { return sk.SetLastValidatorPower(ctx, addr, 1) },
-			func() error { return lk.AddPubkey(ctx, sdkPub) },
+			func() error { return slashingKeeper.AddPubkey(ctx, sdkPub) },
 			func() error {
-				return lk.SetValidatorSigningInfo(ctx, consAddr, slashing.ValidatorSigningInfo{Address: consStr, IndexOffset: 12, MissedBlocksCounter: 1})
+				return slashingKeeper.SetValidatorSigningInfo(ctx, consAddr, slashing.ValidatorSigningInfo{Address: consStr, IndexOffset: 12, MissedBlocksCounter: 1})
 			},
-			func() error { return lk.SetMissedBlockBitmapValue(ctx, consAddr, 7, true) },
+			func() error { return slashingKeeper.SetMissedBlockBitmapValue(ctx, consAddr, 7, true) },
 		} {
 			if err := action(); err != nil {
 				t.Fatal(err)
@@ -184,14 +184,14 @@ func TestPrepareAppRetainsOperatorsAndProposals(t *testing.T) {
 		if err != nil || validator.OperatorAddress != operator || !validator.IsBonded() {
 			t.Fatalf("node%d consensus index does not resolve to its bonded source operator: %v", i, err)
 		}
-		if _, err := sk.GetValidatorByConsAddr(ctx, oldAddr); err == nil || lk.HasValidatorSigningInfo(ctx, oldAddr) {
+		if _, err := sk.GetValidatorByConsAddr(ctx, oldAddr); err == nil || slashingKeeper.HasValidatorSigningInfo(ctx, oldAddr) {
 			t.Fatalf("node%d retained stale live indexes at %X", i, oldAddr)
 		}
-		si, err := lk.GetValidatorSigningInfo(ctx, newAddr)
+		si, err := slashingKeeper.GetValidatorSigningInfo(ctx, newAddr)
 		if err != nil || si.IndexOffset != 12 || si.MissedBlocksCounter != 1 {
 			t.Fatalf("node%d signing history was not moved: %v %v", i, si, err)
 		}
-		if missed, err := lk.GetMissedBlockBitmapValue(ctx, newAddr, 7); err != nil || !missed {
+		if missed, err := slashingKeeper.GetMissedBlockBitmapValue(ctx, newAddr, 7); err != nil || !missed {
 			t.Fatalf("node%d missed-block bitmap was not moved: %v, %v", i, missed, err)
 		}
 	}

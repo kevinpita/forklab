@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	chainID   = "xrplevm_1449000-1"
-	nodeCount = 4
+	chainID        = "xrplevm_1449000-1"
+	validatorCount = 4
 )
 
 type Result struct {
@@ -108,8 +108,8 @@ func Prepare(home string, nodeHomes []string, start time.Time) (result Result, e
 }
 
 func loadSigners(home string, nodeHomes []string) ([]string, []localSigner, error) {
-	if len(nodeHomes) != nodeCount {
-		return nil, nil, fmt.Errorf("rehearsal requires exactly %d validator homes", nodeCount)
+	if len(nodeHomes) != validatorCount {
+		return nil, nil, fmt.Errorf("rehearsal requires exactly %d validator homes", validatorCount)
 	}
 	canonicalHome, err := filepath.EvalSymlinks(home)
 	if err != nil {
@@ -119,9 +119,9 @@ func loadSigners(home string, nodeHomes []string) ([]string, []localSigner, erro
 	if err != nil {
 		return nil, nil, err
 	}
-	homes := make([]string, nodeCount)
-	signers := make([]localSigner, nodeCount)
-	seen := make(map[string]bool, nodeCount)
+	homes := make([]string, validatorCount)
+	signers := make([]localSigner, validatorCount)
+	seen := make(map[string]bool, validatorCount)
 	for i, path := range nodeHomes {
 		dir, err := filepath.EvalSymlinks(path)
 		if err != nil {

@@ -39,8 +39,8 @@ const (
 	accountPrefix  = "ethm"
 )
 
-func prepareApp(data string, source *cmstate.State, signers []localSigner, anchorTime time.Time) (hash []byte, operators []string, err error) {
-	db, err := appdb.NewDB("application", appdb.GoLevelDBBackend, data)
+func prepareApp(dataDir string, source *cmstate.State, signers []localSigner, anchorTime time.Time) (hash []byte, operators []string, err error) {
+	db, err := appdb.NewDB("application", appdb.GoLevelDBBackend, dataDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open application DB: %w", err)
 	}
@@ -96,7 +96,7 @@ func prepareApp(data string, source *cmstate.State, signers []localSigner, ancho
 		map[string][]string{staking.BondedPoolName: nil, staking.NotBondedPoolName: nil}, accCodec, accountPrefix, authority)
 	bk := bankkeeper.NewBaseKeeper(cdc, runtime.NewKVStoreService(keys[banktypes.StoreKey]), ak, nil, authority, logger)
 	sk := stakingkeeper.NewKeeper(cdc, runtime.NewKVStoreService(keys[staking.StoreKey]), ak, bk, authority, valCodec, consCodec)
-	lk := slashingkeeper.NewKeeper(cdc, nil, runtime.NewKVStoreService(keys[slashing.StoreKey]), sk, authority)
+	slashingKeeper := slashingkeeper.NewKeeper(cdc, nil, runtime.NewKVStoreService(keys[slashing.StoreKey]), sk, authority)
 
 	cache := rs.CacheMultiStore()
 	header := cmtproto.Header{ChainID: source.ChainID, Height: height + 1, Time: anchorTime}
@@ -113,7 +113,7 @@ func prepareApp(data string, source *cmstate.State, signers []localSigner, ancho
 
 	stakingStore := ctx.KVStore(keys[staking.StoreKey])
 	slashingStore := ctx.KVStore(keys[slashing.StoreKey])
-	operators, err = replaceValidators(ctx, source, signers, sk, lk, stakingStore, slashingStore)
+	operators, err = replaceValidators(ctx, source, signers, sk, slashingKeeper, stakingStore, slashingStore)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -141,7 +141,7 @@ func checkUpgradePlan(store storetypes.KVStore, anchorHeight int64) error {
 	return nil
 }
 
-func replaceValidators(ctx sdk.Context, source *cmstate.State, signers []localSigner, sk *stakingkeeper.Keeper, lk slashingkeeper.Keeper, stake, slash storetypes.KVStore) ([]string, error) {
+func replaceValidators(ctx sdk.Context, source *cmstate.State, signers []localSigner, sk *stakingkeeper.Keeper, slashingKeeper slashingkeeper.Keeper, stake, slash storetypes.KVStore) ([]string, error) {
 	params, err := sk.GetParams(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read source staking parameters: %w", err)
@@ -153,7 +153,7 @@ func replaceValidators(ctx sdk.Context, source *cmstate.State, signers []localSi
 	if sdkReduction := sk.PowerReduction(ctx); !sdkReduction.Equal(reduction) {
 		return nil, fmt.Errorf("SDK staking power reduction is %s, expected %s", sdkReduction, reduction)
 	}
-	if source.NextValidators.Size() < nodeCount || uint64(source.NextValidators.Size()) > uint64(params.MaxValidators) {
+	if source.NextValidators.Size() < validatorCount || uint64(source.NextValidators.Size()) > uint64(params.MaxValidators) {
 		return nil, errors.New("source staking validator count does not match the supported XRPL PoA shape")
 	}
 
@@ -173,7 +173,7 @@ func replaceValidators(ctx sdk.Context, source *cmstate.State, signers []localSi
 		}
 	}
 
-	params.MaxValidators = nodeCount
+	params.MaxValidators = validatorCount
 	if err := sk.SetParams(ctx, params); err != nil {
 		return nil, fmt.Errorf("set local maximum validator count: %w", err)
 	}
@@ -181,7 +181,7 @@ func replaceValidators(ctx sdk.Context, source *cmstate.State, signers []localSi
 	if err != nil {
 		return nil, fmt.Errorf("apply staking validator removals: %w", err)
 	}
-	if len(updates) != len(bonded)-nodeCount {
+	if len(updates) != len(bonded)-validatorCount {
 		return nil, errors.New("staking returned an unexpected number of validator removals")
 	}
 	for _, update := range updates {
@@ -201,15 +201,15 @@ func replaceValidators(ctx sdk.Context, source *cmstate.State, signers []localSi
 	if err != nil {
 		return nil, fmt.Errorf("read retained staking total power: %w", err)
 	}
-	if len(retained) != nodeCount || !total.Equal(math.NewInt(nodeCount*fixturePower)) {
+	if len(retained) != validatorCount || !total.Equal(math.NewInt(validatorCount*poaVotingPower)) {
 		return nil, errors.New("staking did not retain four validators of power one")
 	}
-	operators := make([]string, nodeCount)
+	operators := make([]string, validatorCount)
 	for i, val := range retained {
-		if !bonded[val.OperatorAddress] || !val.IsBonded() || val.Jailed || val.ConsensusPower(reduction) != fixturePower {
+		if !bonded[val.OperatorAddress] || !val.IsBonded() || val.Jailed || val.ConsensusPower(reduction) != poaVotingPower {
 			return nil, fmt.Errorf("retained staking validator %s is not a source power-one bonded validator", val.OperatorAddress)
 		}
-		if err := rekeyValidator(ctx, sk, lk, stake, slash, val, signers[i]); err != nil {
+		if err := rekeyValidator(ctx, sk, slashingKeeper, stake, slash, val, signers[i]); err != nil {
 			return nil, fmt.Errorf("rekey source operator %s for node%d: %w", val.OperatorAddress, i, err)
 		}
 		operators[i] = val.OperatorAddress
@@ -232,7 +232,7 @@ func verifyAppValidators(ctx sdk.Context, source *cmstate.State, sk *stakingkeep
 			if err != nil || !bytes.Equal(decoded, operator) || bonded[val.OperatorAddress] {
 				return errors.New("invalid or duplicate staking operator index")
 			}
-			if !val.IsBonded() || val.Jailed || val.Tokens.IsNil() || !val.Tokens.Equal(reduction) || power != fixturePower {
+			if !val.IsBonded() || val.Jailed || val.Tokens.IsNil() || !val.Tokens.Equal(reduction) || power != poaVotingPower {
 				return fmt.Errorf("staking validator %s is not a power-one XRPL PoA validator", val.OperatorAddress)
 			}
 			pub, err := val.ConsPubKey()
@@ -261,26 +261,26 @@ func verifyAppValidators(ctx sdk.Context, source *cmstate.State, sk *stakingkeep
 	if err != nil {
 		return nil, fmt.Errorf("read canonical staking total power: %w", err)
 	}
-	if len(bonded) != set.Size() || !total.Equal(math.NewInt(int64(set.Size())*fixturePower)) {
+	if len(bonded) != set.Size() || !total.Equal(math.NewInt(int64(set.Size())*poaVotingPower)) {
 		return nil, errors.New("canonical staking and Comet validator count or total power differ")
 	}
 	return bonded, nil
 }
 
-func rekeyValidator(ctx sdk.Context, sk *stakingkeeper.Keeper, lk slashingkeeper.Keeper, stake, slash storetypes.KVStore, val staking.Validator, signer localSigner) error {
+func rekeyValidator(ctx sdk.Context, sk *stakingkeeper.Keeper, slashingKeeper slashingkeeper.Keeper, stake, slash storetypes.KVStore, val staking.Validator, signer localSigner) error {
 	oldPub, err := val.ConsPubKey()
 	if err != nil {
 		return err
 	}
 	oldAddr := sdk.ConsAddress(oldPub.Address())
-	oldRelation, err := lk.GetPubkey(ctx, oldPub.Address())
+	oldRelation, err := slashingKeeper.GetPubkey(ctx, oldPub.Address())
 	if err != nil {
 		return fmt.Errorf("read source slashing public key: %w", err)
 	}
 	if !oldPub.Equals(oldRelation) {
 		return errors.New("source slashing public key does not match staking")
 	}
-	si, err := lk.GetValidatorSigningInfo(ctx, oldAddr)
+	si, err := slashingKeeper.GetValidatorSigningInfo(ctx, oldAddr)
 	if err != nil {
 		return fmt.Errorf("read source slashing signing info: %w", err)
 	}
@@ -305,10 +305,10 @@ func rekeyValidator(ctx sdk.Context, sk *stakingkeeper.Keeper, lk slashingkeeper
 	if err := sk.SetValidatorByConsAddr(ctx, val); err != nil {
 		return err
 	}
-	if err := lk.AddPubkey(ctx, pub); err != nil {
+	if err := slashingKeeper.AddPubkey(ctx, pub); err != nil {
 		return err
 	}
-	if err := lk.SetValidatorSigningInfo(ctx, newAddr, si); err != nil {
+	if err := slashingKeeper.SetValidatorSigningInfo(ctx, newAddr, si); err != nil {
 		return err
 	}
 	if err := moveBitmap(slash, oldAddr, newAddr); err != nil {

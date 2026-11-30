@@ -70,16 +70,16 @@ func ToHeight(ctx context.Context, home, chainBin, sourceRPC string, target int6
 	// A snapshot's old consensus WAL refers to the original node and must never
 	// be replayed with the generated local validator.
 	wal := filepath.Join(home, "data", "cs.wal")
-	temp, err := os.MkdirTemp(filepath.Join(home, "data"), ".replay-")
+	workDir, err := os.MkdirTemp(filepath.Join(home, "data"), ".replay-")
 	if err != nil {
 		return err
 	}
-	saved := filepath.Join(temp, "cs.wal")
+	saved := filepath.Join(workDir, "cs.wal")
 	hadWAL := false
 	if e := os.Rename(wal, saved); e == nil {
 		hadWAL = true
 	} else if !os.IsNotExist(e) {
-		return errors.Join(e, os.RemoveAll(temp))
+		return errors.Join(e, os.RemoveAll(workDir))
 	}
 	defer func() {
 		if e := os.RemoveAll(wal); e != nil {
@@ -91,7 +91,7 @@ func ToHeight(ctx context.Context, home, chainBin, sourceRPC string, target int6
 				return
 			}
 		}
-		if e := os.RemoveAll(temp); e != nil {
+		if e := os.RemoveAll(workDir); e != nil {
 			err = errors.Join(err, e)
 		}
 	}()
@@ -107,7 +107,7 @@ func ToHeight(ctx context.Context, home, chainBin, sourceRPC string, target int6
 		if s.LastBlockHeight == target {
 			return nil
 		}
-		if e = runBlock(ctx, home, chainBin, h, temp); e != nil {
+		if e = runBlock(ctx, home, chainBin, h, workDir); e != nil {
 			return e
 		}
 		next, e := loadState(home)
@@ -250,7 +250,7 @@ func saveBlock(home string, b *types.Block, p *types.PartSet, c *types.Commit, w
 	return nil
 }
 
-func runBlock(ctx context.Context, home, bin string, h int64, temp string) (err error) {
+func runBlock(ctx context.Context, home, bin string, h int64, workDir string) (err error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return err
@@ -259,7 +259,7 @@ func runBlock(ctx context.Context, home, bin string, h int64, temp string) (err 
 	if err = listener.Close(); err != nil {
 		return err
 	}
-	log, err := os.OpenFile(filepath.Join(temp, "node.log"), os.O_CREATE|os.O_TRUNC|os.O_RDWR, 0o600)
+	log, err := os.OpenFile(filepath.Join(workDir, "node.log"), os.O_CREATE|os.O_TRUNC|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}

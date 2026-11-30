@@ -316,7 +316,7 @@ type builder struct {
 // exportedState is the exported genesis a fork lab takes over.
 type exportedState struct {
 	genesis *genesis.Genesis
-	info    Fork
+	fork    Fork
 }
 
 // Peak memory of a fork, as multiples of the size of the exported genesis:
@@ -390,7 +390,7 @@ func loadExport(ctx context.Context, bin string, in ForkInput, validators int, i
 		return nil, fmt.Errorf("exported genesis %s: %w", path, err)
 	}
 	report.Emit("snapshot.load", "Exported state loaded", progress.Completed)
-	return &exportedState{genesis: g, info: Fork{Source: in.Source, Archive: archive, Height: height.Int64()}}, nil
+	return &exportedState{genesis: g, fork: Fork{Source: in.Source, Archive: archive, Height: height.Int64()}}, nil
 }
 
 func (b *builder) home(i int) string { return filepath.Join(b.partial, nodeName(i)) }
@@ -414,7 +414,7 @@ func (b *builder) build() (Config, error) {
 	}
 	if b.exported != nil {
 		c.Mode = ModeFork
-		c.Fork = &b.exported.info
+		c.Fork = &b.exported.fork
 	}
 	inPlace := b.in.Fork != nil && b.in.Fork.InPlace != nil
 	rehearsal := b.in.Fork != nil && b.in.Fork.Rehearsal != nil
@@ -749,9 +749,9 @@ func genesisCoins(bond, fee string) string {
 	return bondBalance.String() + bond + "," + feeBalance.String() + fee
 }
 
-// inside returns the ports every node of a docker lab listens on in its
-// container: node0's without the lab's offset, so the defaults.
-func (b *builder) inside() []Port {
+// containerPorts returns the ports every node of a docker lab listens on in
+// its container: node0's without the lab's offset, so the defaults.
+func (b *builder) containerPorts() []Port {
 	ports := make([]Port, len(b.ports[0]))
 	for i, p := range b.ports[0] {
 		p.Port -= b.offset
@@ -785,13 +785,13 @@ func (b *builder) configure(nodes []Node) error {
 			s.host, s.rehearsal = "127.0.0.1", true
 		}
 		if b.docker {
-			s.ports, s.host, s.ownClient, s.clientChain = b.inside(), "0.0.0.0", true, b.in.ChainID
+			s.ports, s.host, s.ownClient, s.clientChain = b.containerPorts(), "0.0.0.0", true, b.in.ChainID
 		}
 		for j, other := range nodes {
 			switch {
 			case j == i:
 			case b.docker:
-				s.peers = append(s.peers, fmt.Sprintf("%s@%s:%d", other.NodeID, b.ips[j], portIn(b.inside(), "p2p.laddr")))
+				s.peers = append(s.peers, fmt.Sprintf("%s@%s:%d", other.NodeID, b.ips[j], portIn(b.containerPorts(), "p2p.laddr")))
 			default:
 				s.peers = append(s.peers, fmt.Sprintf("%s@127.0.0.1:%d", other.NodeID, portIn(b.ports[j], "p2p.laddr")))
 			}
@@ -831,7 +831,7 @@ func portAt(ports []Port, p Port) int {
 func (b *builder) nodeSpecs(nodes []Node) []supervisor.NodeSpec {
 	var inside []Port
 	if b.docker {
-		inside = b.inside()
+		inside = b.containerPorts()
 	}
 	var specs []supervisor.NodeSpec
 	for i, n := range nodes {

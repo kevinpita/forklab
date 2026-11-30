@@ -19,10 +19,13 @@ import (
 	"github.com/kevinpita/forklab/tools/rehearsal/replay"
 )
 
-const chainID = "xrplevm_1449000-1"
+const (
+	chainID        = "xrplevm_1449000-1"
+	validatorCount = 4
+)
 
 func homes(dir string) []string {
-	nodes := make([]string, 4)
+	nodes := make([]string, validatorCount)
 	for i := range nodes {
 		nodes[i] = filepath.Join(dir, fmt.Sprintf("node%d", i))
 	}
@@ -86,7 +89,7 @@ func prepare(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg.Height, cfg.Time = r.Height+2, r.FirstTime.UTC()
+	cfg.FirstHeight, cfg.FirstTime = r.Height+2, r.FirstTime.UTC()
 	data, err := json.Marshal(cfg)
 	if err != nil {
 		return err
@@ -100,7 +103,7 @@ func prepare(ctx context.Context, args []string) error {
 		FirstTime time.Time `json:"first_time"`
 		Operators []string  `json:"operators"`
 		Addresses []string  `json:"addresses"`
-	}{r.Height, r.AppHash, cfg.Time, r.Operators, addresses})
+	}{r.Height, r.AppHash, cfg.FirstTime, r.Operators, addresses})
 }
 
 func run(ctx context.Context, args []string) error {
@@ -115,7 +118,7 @@ func run(ctx context.Context, args []string) error {
 		fmt.Println(clock.Address(args[1]))
 		return nil
 	case "socket-prepare":
-		return clock.Prepare(args[1])
+		return clock.PrepareSocket(args[1])
 	case "serve":
 		dir := args[1]
 		ready := os.NewFile(4, "supervisor-readiness")

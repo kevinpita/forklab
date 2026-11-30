@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	fixturePower  = 1
-	precommitStep = 3 // Comet FilePV's on-disk signing step, not the vote type.
+	poaVotingPower = 1
+	precommitStep  = 3 // Comet FilePV's on-disk signing step, not the vote type.
 )
 
 func loadSourceState(db cmtdb.DB) (*cmstate.State, error) {
@@ -73,7 +73,7 @@ func verifySourceValidators(state *cmstate.State, signers []localSigner) error {
 		addresses := make(map[string]struct{}, set.Size())
 		for _, val := range set.Validators {
 			pub, ok := val.PubKey.(cmted25519.PubKey)
-			if !ok || len(pub) != cmted25519.PubKeySize || val.VotingPower != fixturePower ||
+			if !ok || len(pub) != cmted25519.PubKeySize || val.VotingPower != poaVotingPower ||
 				!bytes.Equal(pub.Address(), val.Address) {
 				return fmt.Errorf("%s source Comet validators must all be power-one Ed25519 validators", item.label)
 			}
@@ -92,8 +92,8 @@ func verifySourceValidators(state *cmstate.State, signers []localSigner) error {
 	return nil
 }
 
-func verifySourceBlock(data string, source *cmstate.State) (err error) {
-	db, err := cmtdb.NewDB("blockstore", cmtdb.GoLevelDBBackend, data)
+func verifySourceBlock(dataDir string, source *cmstate.State) (err error) {
+	db, err := cmtdb.NewDB("blockstore", cmtdb.GoLevelDBBackend, dataDir)
 	if err != nil {
 		return fmt.Errorf("open source blockstore: %w", err)
 	}
@@ -122,7 +122,7 @@ func verifySourceBlock(data string, source *cmstate.State) (err error) {
 	return nil
 }
 
-func seedConsensus(data string, store cmstate.Store, source *cmstate.State, signers []localSigner, appHash []byte, anchorTime, first time.Time) (err error) {
+func seedConsensus(dataDir string, store cmstate.Store, source *cmstate.State, signers []localSigner, appHash []byte, anchorTime, first time.Time) (err error) {
 	state := *source
 	h := source.LastBlockHeight + 1
 	anchorHash := sha256.Sum256(fmt.Appendf(nil, "forklab:synthetic-anchor:%s:%d:%X:%X", source.ChainID, h, source.LastBlockID.Hash, appHash))
@@ -131,7 +131,7 @@ func seedConsensus(data string, store cmstate.Store, source *cmstate.State, sign
 
 	validators := make([]*cmttypes.Validator, len(signers))
 	for i, signer := range signers {
-		validators[i] = cmttypes.NewValidator(signer.pub, fixturePower)
+		validators[i] = cmttypes.NewValidator(signer.pub, poaVotingPower)
 	}
 	set := cmttypes.NewValidatorSet(validators)
 	commit, signingStates, err := signAnchor(state.ChainID, id, h, first, set, signers)
@@ -139,7 +139,7 @@ func seedConsensus(data string, store cmstate.Store, source *cmstate.State, sign
 		return err
 	}
 
-	staged, err := os.MkdirTemp(data, ".anchor-")
+	staged, err := os.MkdirTemp(dataDir, ".anchor-")
 	if err != nil {
 		return fmt.Errorf("stage synthetic blockstore: %w", err)
 	}
@@ -174,7 +174,7 @@ func seedConsensus(data string, store cmstate.Store, source *cmstate.State, sign
 		return fmt.Errorf("record synthetic offline sync height: %w", err)
 	}
 
-	blockstore := filepath.Join(data, "blockstore.db")
+	blockstore := filepath.Join(dataDir, "blockstore.db")
 	backup := filepath.Join(staged, "canonical-blockstore.db")
 	if err := os.Rename(blockstore, backup); err != nil {
 		return fmt.Errorf("preserve canonical blockstore: %w", err)

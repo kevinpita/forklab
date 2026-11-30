@@ -122,12 +122,12 @@ func writeZeroValidatorState(dataDir string) error {
 }
 
 // resetData empties a node's data directory the way unsafe-reset-all does.
-func resetData(data string) error {
-	if err := os.RemoveAll(data); err != nil {
+func resetData(dataDir string) error {
+	if err := os.RemoveAll(dataDir); err != nil {
 		return err
 	}
-	if err := os.Mkdir(data, 0o700); err != nil {
+	if err := os.Mkdir(dataDir, 0o700); err != nil {
 		return err
 	}
-	return writeZeroValidatorState(data)
+	return writeZeroValidatorState(dataDir)
 }
