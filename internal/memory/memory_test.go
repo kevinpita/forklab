@@ -112,3 +112,25 @@ func TestKilledRecognisesOnlySIGKILL(t *testing.T) {
 		t.Fatalf("hint %q, want the cause, the phase, and the doc", hint)
 	}
 }
+
+func TestHumanFormatsByteCounts(t *testing.T) {
+	tests := []struct {
+		name  string
+		bytes uint64
+		want  string
+	}{
+		{"zero", 0, "0 B"},
+		{"just under KiB", 1023, "1023 B"},
+		{"exact KiB", 1024, "1.0 KiB"},
+		{"fractional MiB", 1536 * 1024, "1.5 MiB"},
+		{"GiB", 10 << 30, "10.0 GiB"},
+		{"TiB", 2 << 40, "2.0 TiB"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Human(tt.bytes); got != tt.want {
+				t.Errorf("Human(%d) = %q, want %q", tt.bytes, got, tt.want)
+			}
+		})
+	}
+}
