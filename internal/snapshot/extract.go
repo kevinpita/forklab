@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -75,11 +76,8 @@ func Extract(ctx context.Context, archive, home string) (Marker, error) {
 		return m, nil
 	}
 
-	// The marker goes first so it is never left describing removed data.
-	for _, p := range []string{markerFile, dataDir, partialDir} {
-		if err := os.RemoveAll(filepath.Join(home, p)); err != nil {
-			return Marker{}, err
-		}
+	if err := removeExtracted(home, partialDir); err != nil {
+		return Marker{}, err
 	}
 	partial := filepath.Join(home, partialDir)
 	if err := os.MkdirAll(partial, 0o755); err != nil {
@@ -96,7 +94,18 @@ func Extract(ctx context.Context, archive, home string) (Marker, error) {
 		return Marker{}, err
 	}
 	m.Archive, m.Size, m.ModTime, m.ExtractedAt = archive, info.Size(), info.ModTime().UTC(), time.Now().UTC()
-	return m, writeMarker(home, m)
+	return m, writeJSONAtomic(filepath.Join(home, markerFile), m)
+}
+
+// removeExtracted removes the extraction marker before the data directory so a
+// marker is never left describing removed data.
+func removeExtracted(home string, extra ...string) error {
+	for _, p := range append([]string{markerFile, dataDir}, extra...) {
+		if err := os.RemoveAll(filepath.Join(home, p)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // extracted reports whether <home>/data already holds this archive, per the
@@ -212,12 +221,7 @@ func unpack(ctx context.Context, tr *tar.Reader, root *os.Root) ([]string, error
 			return nil, fmt.Errorf("%s: %w", hdr.Name, err)
 		}
 	}
-	found := make([]string, 0, len(top))
-	for name := range top {
-		found = append(found, name)
-	}
-	slices.Sort(found)
-	return found, nil
+	return slices.Sorted(maps.Keys(top)), nil
 }
 
 func writeEntry(tr *tar.Reader, hdr *tar.Header, rel string, root *os.Root, l *layout) error {
@@ -287,8 +291,4 @@ func (l *layout) rel(name string) (string, bool, error) {
 		return "", false, nil
 	}
 	return path.Join(append([]string{"."}, parts[1:]...)...), true, nil
-}
-
-func writeMarker(home string, m Marker) error {
-	return writeJSONAtomic(filepath.Join(home, markerFile), m)
 }

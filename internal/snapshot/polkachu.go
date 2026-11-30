@@ -31,12 +31,9 @@ func (p PolkachuProvider) Resolve(ctx context.Context, src string) (string, erro
 	}
 	u, _ := url.Parse(src)
 	match := polkachuPage.FindStringSubmatch(u.Path)
-	client := p.Client
+	client := defaultHTTPClient(p.Client)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if client == nil {
-		client = http.DefaultClient
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
 	if err != nil {
 		return "", err

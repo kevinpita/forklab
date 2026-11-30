@@ -168,11 +168,8 @@ func Export(ctx context.Context, in ExportInput) (Exported, error) {
 	}
 
 	if !in.KeepWork {
-		// The marker goes first so it is never left describing removed data.
-		for _, p := range []string{markerFile, dataDir} {
-			if err := os.RemoveAll(filepath.Join(home, p)); err != nil {
-				return Exported{}, err
-			}
+		if err := removeExtracted(home); err != nil {
+			return Exported{}, err
 		}
 		logf("removed %s", filepath.Join(home, dataDir))
 	}

@@ -73,6 +73,13 @@ func Fetch(ctx context.Context, client *http.Client, src, dir string, progress P
 	return abs, nil
 }
 
+func defaultHTTPClient(c *http.Client) *http.Client {
+	if c == nil {
+		return http.DefaultClient
+	}
+	return c
+}
+
 // Reachable fails when a URL snapshot that is not yet in dir cannot be
 // fetched, so a bad URL is caught before slower steps run. It asks for the
 // first byte: HEAD is not supported by every snapshot host.
@@ -83,9 +90,7 @@ func Reachable(ctx context.Context, client *http.Client, src, dir string) error 
 	if _, err := os.Stat(filepath.Join(dir, Key(src))); err == nil {
 		return nil
 	}
-	if client == nil {
-		client = http.DefaultClient
-	}
+	client = defaultHTTPClient(client)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
 	if err != nil {
 		return err
@@ -107,9 +112,7 @@ func Reachable(ctx context.Context, client *http.Client, src, dir string) error 
 // file and resumes with an HTTP Range request guarded by If-Range, so it
 // restarts when the remote file changed or the server ignores ranges.
 func Download(ctx context.Context, client *http.Client, rawURL, dir string, progress Progress) (string, error) {
-	if client == nil {
-		client = http.DefaultClient
-	}
+	client = defaultHTTPClient(client)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
