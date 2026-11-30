@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/kevinpita/forklab/internal/binary"
@@ -94,7 +93,7 @@ func (v labView) WriteHuman(w io.Writer) error {
 		_, _ = fmt.Fprintf(w, "docker image %s, containers %s to %s; log in with docker exec -it %s bash\n", cmp.Or(v.Image, "built by forklab"), first, supervisor.ContainerName(v.Name, v.Nodes[len(v.Nodes)-1].Name), first)
 	}
 	_, _ = fmt.Fprintln(w)
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	tw := newTabWriter(w)
 	_, _ = fmt.Fprintln(tw, "NODE\tVERSION\tRPC\tNODE ID\tPORTS")
 	for _, n := range v.Nodes {
 		var ports []string
@@ -126,24 +125,26 @@ func (v labView) WriteHuman(w io.Writer) error {
 
 func newLabCreateCmd(a *app) *cobra.Command {
 	var in lab.CreateInput
-	var profileName, fork, forkMethod, progressFormat, cosmovisorPath, runtimeName string
+	var profileName, fork, forkMethod, cosmovisorPath, runtimeName string
 	var keepWork, cosmovisor, cosmovisorDownload bool
 	var portOffset int
 	var rehearsal rehearsalFlags
 	var binaries binaryFlags
+	var pf progressFlags
 	cmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Create a lab with a fresh genesis, or one forked from a snapshot",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			actionLab = args[0]
-			if progressFormat != "" && progressFormat != "json" {
-				return output.Usagef("--progress must be json")
+			var err error
+			if in.Reporter, err = pf.reporter(cmd.ErrOrStderr()); err != nil {
+				return err
 			}
 			// Stderr carries the progress stream or plain warnings, not both.
 			in.Warn = cmd.ErrOrStderr()
-			if progressFormat == "json" {
-				in.Reporter, in.Warn = taskprogress.JSON(cmd.ErrOrStderr()), nil
+			if in.Reporter != nil {
+				in.Warn = nil
 			}
 			s, err := profile.DefaultStore()
 			if err != nil {
@@ -294,7 +295,7 @@ func newLabCreateCmd(a *app) *cobra.Command {
 			return a.print(cmd, labView{Config: c, Dir: dir, ChainIDSource: chainIDSource})
 		},
 	}
-	cmd.Flags().StringVar(&progressFormat, "progress", "", "live progress on stderr (json)")
+	pf.register(cmd)
 	binaries.register(cmd.Flags())
 	cmd.Flags().StringVar(&profileName, "profile", "", "profile name (required)")
 	cmd.Flags().StringVar(&in.Version, "version", "", "binary version every node starts with (required)")
@@ -539,7 +540,7 @@ type labRow struct {
 type labList []labRow
 
 func (l labList) WriteHuman(w io.Writer) error {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	tw := newTabWriter(w)
 	_, _ = fmt.Fprintln(tw, "NAME\tPROFILE\tMODE\tVERSION\tVALIDATORS\tCHAIN ID\tRPC\tSTATE")
 	for _, r := range l {
 		state := "stopped"

@@ -54,7 +54,8 @@ func (v recoveryView) WriteHuman(w io.Writer) error {
 
 func newUpgradeRecoverCmd(a *app, ref *string) *cobra.Command {
 	var previous bool
-	var version, format string
+	var version string
+	var pf progressFlags
 	cmd := &cobra.Command{
 		Use:   "recover (--previous | --version VERSION)",
 		Short: "Recover a failed upgrade using the previous or a selected binary",
@@ -64,12 +65,9 @@ func newUpgradeRecoverCmd(a *app, ref *string) *cobra.Command {
 			if previous == (version != "") {
 				return output.Usagef("choose exactly one of --previous or --version")
 			}
-			if format != "" && format != "json" {
-				return output.Usagef("--progress must be json")
-			}
-			var report taskprogress.Reporter
-			if format == "json" {
-				report = taskprogress.JSON(cmd.ErrOrStderr())
+			report, err := pf.reporter(cmd.ErrOrStderr())
+			if err != nil {
+				return err
 			}
 			e, err := openLab(*ref)
 			if err != nil {
@@ -86,7 +84,7 @@ func newUpgradeRecoverCmd(a *app, ref *string) *cobra.Command {
 	cmd.Flags().BoolVar(&previous, "previous", false, "return to original binaries and skip this upgrade height")
 	cmd.Flags().StringVar(&version, "version", "", "retry the upgrade with this profile version")
 	registerCompletion(cmd, "version", completeLabVersions)
-	cmd.Flags().StringVar(&format, "progress", "", "live progress on stderr (json)")
+	pf.register(cmd)
 	return cmd
 }
 

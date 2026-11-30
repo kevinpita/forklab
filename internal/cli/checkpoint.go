@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/kevinpita/forklab/internal/cli/output"
@@ -68,7 +67,7 @@ func (v checkpointView) WriteHuman(w io.Writer) error {
 type checkpointList []lab.Checkpoint
 
 func (l checkpointList) WriteHuman(w io.Writer) error {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	tw := newTabWriter(w)
 	_, _ = fmt.Fprintln(tw, "NAME\tHEIGHT\tVERSION\tPENDING UPGRADE\tSIZE\tCREATED")
 	for _, cp := range l {
 		var versions []string

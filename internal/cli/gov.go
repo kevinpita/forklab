@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"strconv"
-	"text/tabwriter"
 	"time"
 
 	"github.com/kevinpita/forklab/internal/chain"
@@ -58,9 +57,7 @@ type submitView struct {
 
 func (v submitView) WriteHuman(w io.Writer) error {
 	_, _ = fmt.Fprintf(w, "proposal %d submitted in tx %s (block %d)\n", v.ProposalID, v.Tx.Hash, v.Tx.Height)
-	for _, warn := range v.Warnings {
-		_, _ = fmt.Fprintf(w, "warning: %s\n", warn)
-	}
+	writeWarnings(w, v.Warnings)
 	return votesView(v.Votes).WriteHuman(w)
 }
 
@@ -327,7 +324,7 @@ func castVotes(ctx context.Context, e labEnv, id uint64, option string, from []s
 type proposalList []chain.Proposal
 
 func (l proposalList) WriteHuman(w io.Writer) error {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	tw := newTabWriter(w)
 	_, _ = fmt.Fprintln(tw, "ID\tSTATUS\tVOTING ENDS\tTITLE")
 	for _, p := range l {
 		_, _ = fmt.Fprintf(tw, "%d\t%s\t%s\t%s\n", p.ID, p.Status, timeOrDash(p.VotingEndTime), p.Title)

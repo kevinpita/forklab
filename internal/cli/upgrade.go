@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"text/tabwriter"
 	"time"
 
 	"github.com/kevinpita/forklab/internal/binary"
@@ -81,7 +80,7 @@ func (n upgradeNode) phaseText() string {
 }
 
 func writeUpgradeNodes(w io.Writer, nodes []upgradeNode) error {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	tw := newTabWriter(w)
 	_, _ = fmt.Fprintln(tw, "NODE\tVERSION\tSTATE\tUPGRADE\tBINARY")
 	for _, n := range nodes {
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", n.Name, dash(n.Version), dash(string(n.State)), n.phaseText(), dash(n.Binary))
@@ -131,7 +130,7 @@ type scheduleFlags struct {
 
 func newUpgradeScheduleCmd(a *app, ref *string) *cobra.Command {
 	var f scheduleFlags
-	var progressFormat string
+	var pf progressFlags
 	cmd := &cobra.Command{
 		ValidArgsFunction: completeLabVersions,
 		Use:               "schedule <version> (--height H | --in N)",
@@ -150,11 +149,9 @@ func newUpgradeScheduleCmd(a *app, ref *string) *cobra.Command {
 			"or in bin.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if progressFormat != "" && progressFormat != "json" {
-				return output.Usagef("--progress must be json")
-			}
-			if progressFormat == "json" {
-				f.reporter = taskprogress.JSON(cmd.ErrOrStderr())
+			var err error
+			if f.reporter, err = pf.reporter(cmd.ErrOrStderr()); err != nil {
+				return err
 			}
 			if f.name != "" {
 				if err := supervisor.PlanName(f.name); err != nil {
@@ -173,7 +170,7 @@ func newUpgradeScheduleCmd(a *app, ref *string) *cobra.Command {
 		},
 	}
 	fl := cmd.Flags()
-	fl.StringVar(&progressFormat, "progress", "", "live progress on stderr (json)")
+	pf.register(cmd)
 	fl.Int64Var(&f.height, "height", 0, "plan height")
 	fl.Int64Var(&f.in, "in", 0, "plan height as blocks from the current height")
 	fl.BoolVar(&f.noAutoSwap, "no-auto-swap", false, "leave halted nodes for a manual node restart --binary")
@@ -749,9 +746,7 @@ func (v upgradeStatusView) WriteHuman(w io.Writer) error {
 		}
 		_, _ = fmt.Fprintf(w, "supervisor: upgrade %q at height %d to version %s (%s)\n", v.Pending.Name, v.Pending.Height, v.Pending.Version, swap)
 	}
-	for _, warn := range v.Warnings {
-		_, _ = fmt.Fprintf(w, "warning: %s\n", warn)
-	}
+	writeWarnings(w, v.Warnings)
 	return writeUpgradeNodes(w, v.Nodes)
 }
 

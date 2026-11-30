@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/kevinpita/forklab/internal/chain"
@@ -77,7 +76,7 @@ func (v consensusView) WriteHuman(w io.Writer) error {
 	_, _ = fmt.Fprintf(w, "height %d  round %d  step %s  proposer %s  (from %s)\n", v.Height, v.Round, v.Step, proposer, v.Source)
 	_, _ = fmt.Fprintf(w, "prevotes %s %.2f  precommits %s %.2f  last commit %s %.2f\n\n",
 		dash(v.Prevotes.Bits), v.Prevotes.Fraction, dash(v.Precommits.Bits), v.Precommits.Fraction, dash(v.LastCommit.Bits), v.LastCommit.Fraction)
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	tw := newTabWriter(w)
 	_, _ = fmt.Fprintln(tw, "#\tVALIDATOR\tNODE\tPOWER\tPREVOTE\tPRECOMMIT\tLAST COMMIT")
 	for _, r := range v.Validators {
 		_, _ = fmt.Fprintf(tw, "%d\t%s\t%s\t%d\t%s\t%s\t%s\n", r.Index, r.Address, dash(r.Node), r.VotingPower, r.Prevote, r.Precommit, r.LastCommit)

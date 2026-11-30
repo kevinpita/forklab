@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/kevinpita/forklab/internal/binary"
 	"github.com/kevinpita/forklab/internal/cli/output"
@@ -56,7 +55,7 @@ func reportedText(b binary.Binary) string {
 type binaryList []binary.Binary
 
 func (l binaryList) WriteHuman(w io.Writer) error {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	tw := newTabWriter(w)
 	_, _ = fmt.Fprintln(tw, "PROFILE\tVERSION\tKIND\tREPORTED\tPATH")
 	for _, b := range l {
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", b.Profile, b.Version, b.Kind, reportedText(b), b.Path)

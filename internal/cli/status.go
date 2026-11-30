@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/kevinpita/forklab/internal/chain"
@@ -66,7 +65,7 @@ func (v statusView) WriteHuman(w io.Writer) error {
 	if v.Pause != nil {
 		_, _ = fmt.Fprintf(w, "pause: %s, target committed height %d (Comet block store may be ahead)\n", v.Pause.Phase, v.Pause.Height)
 	}
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	tw := newTabWriter(w)
 	_, _ = fmt.Fprintln(tw, "NODE\tRPC\tSTATE\tHEIGHT\tBLOCK TIME\tCATCHING UP\tPEERS")
 	for _, n := range v.Nodes {
 		if !n.Up {
@@ -87,9 +86,7 @@ func (v statusView) WriteHuman(w io.Writer) error {
 	} else {
 		_, _ = fmt.Fprintf(w, "\nupgrade plan: %s at height %d\n", v.UpgradePlan.Name, v.UpgradePlan.Height)
 	}
-	for _, warn := range v.Warnings {
-		_, _ = fmt.Fprintf(w, "warning: %s\n", warn)
-	}
+	writeWarnings(w, v.Warnings)
 	return nil
 }
 

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"text/tabwriter"
 
 	"github.com/kevinpita/forklab/internal/chain"
 	"github.com/kevinpita/forklab/internal/cli/output"
@@ -31,7 +30,7 @@ type accountRow struct {
 type accountList []accountRow
 
 func (l accountList) WriteHuman(w io.Writer) error {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	tw := newTabWriter(w)
 	_, _ = fmt.Fprintln(tw, "NAME\tADDRESS\tBALANCES")
 	for _, r := range l {
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\n", r.Name, r.Address, r.Balances)

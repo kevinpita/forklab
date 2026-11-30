@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"strconv"
-	"text/tabwriter"
 	"time"
 
 	"github.com/kevinpita/forklab/internal/cli/output"
@@ -41,7 +40,7 @@ func newNodeCmd(a *app) *cobra.Command {
 type nodeList []supervisor.NodeStatus
 
 func (l nodeList) WriteHuman(w io.Writer) error {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	tw := newTabWriter(w)
 	_, _ = fmt.Fprintln(tw, "NODE\tSTATE\tPID\tUPTIME\tEXIT\tBINARY")
 	for _, n := range l {
 		pid, uptime, exit := "-", "-", "-"

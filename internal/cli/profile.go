@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/kevinpita/forklab/internal/cli/output"
 	"github.com/kevinpita/forklab/internal/profile"
@@ -66,7 +65,7 @@ func (v profileView) WriteHuman(w io.Writer) error {
 type profileList []profile.Listing
 
 func (l profileList) WriteHuman(w io.Writer) error {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	tw := newTabWriter(w)
 	_, _ = fmt.Fprintln(tw, "NAME\tORIGIN\tSTATUS")
 	for _, p := range l {
 		origin := string(p.Origin)
@@ -230,7 +229,7 @@ type importView struct {
 
 func (v importView) WriteHuman(w io.Writer) error {
 	_, _ = fmt.Fprintf(w, "imported profile %s at %s from %s\n\n", v.Name, v.Path, v.Registry)
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	tw := newTabWriter(w)
 	_, _ = fmt.Fprintln(tw, "FIELD\tSOURCE\tVALUE\tNOTE")
 	for _, f := range v.Fields {
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.Path, f.Source, f.Value, f.Note)
