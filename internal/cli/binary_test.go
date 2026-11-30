@@ -131,7 +131,7 @@ func TestBinaryFetchListJSON(t *testing.T) {
 		Profile: "chain", Version: "1.2.3", Kind: binary.KindURL,
 		Source:          fetched.Data.Source,
 		Path:            fetched.Data.Path,
-		ReportedVersion: "v1.2.3", Check: binary.CheckMatched,
+		ReportedVersion: "v1.2.3", VersionCheck: binary.VersionCheckMatched,
 		ArtifactSHA256: fmt.Sprintf("%x", sha256.Sum256(archive)), ArtifactEntry: "bin/simd",
 		Size: fetched.Data.Size, ModTime: fetched.Data.ModTime,
 	}

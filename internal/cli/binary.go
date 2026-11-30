@@ -42,13 +42,13 @@ func (v binaryView) WriteHuman(w io.Writer) error {
 }
 
 func reportedText(b binary.Binary) string {
-	switch b.Check {
-	case binary.CheckMatched:
+	switch b.VersionCheck {
+	case binary.VersionCheckMatched:
 		return b.ReportedVersion
-	case binary.CheckUnknown:
+	case binary.VersionCheckUnknown:
 		return "unknown"
 	default:
-		return fmt.Sprintf("%s, %s", b.ReportedVersion, b.Check)
+		return fmt.Sprintf("%s, %s", b.ReportedVersion, b.VersionCheck)
 	}
 }
 
@@ -130,7 +130,7 @@ func newBinaryResolveCmd(a *app, rebuild bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !a.json && b.Check == binary.CheckUnknown {
+			if !a.json && b.VersionCheck == binary.VersionCheckUnknown {
 				_, _ = fmt.Fprintf(stderr, "warning: %s version printed nothing; version recorded as unknown\n", filepath.Base(b.Path))
 			}
 			return a.print(cmd, binaryView(b))

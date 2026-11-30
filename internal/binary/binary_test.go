@@ -133,7 +133,7 @@ func TestResolveURLFormats(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := filepath.Join(c.Dir, "chain")
-			if !strings.HasPrefix(b.Path, want+string(filepath.Separator)) || filepath.Base(b.Path) != "chaind" || b.Kind != KindURL || b.ReportedVersion != "1.2.3" || b.Check != CheckMatched {
+			if !strings.HasPrefix(b.Path, want+string(filepath.Separator)) || filepath.Base(b.Path) != "chaind" || b.Kind != KindURL || b.ReportedVersion != "1.2.3" || b.VersionCheck != VersionCheckMatched {
 				t.Errorf("resolved %+v, want path %s matched 1.2.3", b, want)
 			}
 			if got := versionOf(t, b.Path); got != "1.2.3\n" {
@@ -171,7 +171,7 @@ func TestResolveIsIdempotent(t *testing.T) {
 	if hits.Load() != 1 {
 		t.Errorf("downloaded %d times, want 1", hits.Load())
 	}
-	if first != second || second.ReportedVersion != "v1.2.3" || second.Check != CheckMatched {
+	if first != second || second.ReportedVersion != "v1.2.3" || second.VersionCheck != VersionCheckMatched {
 		t.Errorf("second resolve %+v differs from first %+v", second, first)
 	}
 	listed, err := c.List()
@@ -249,14 +249,14 @@ func TestResolveVersionCheck(t *testing.T) {
 		prints    string
 		noVerify  bool
 		wantErr   error
-		wantCheck Check
+		wantCheck VersionCheck
 		reported  string
 	}{
-		{"match ignores a leading v", "v2.0.0\n", false, nil, CheckMatched, "v2.0.0"},
-		{"first non-empty line", "\n  2.0.0  \nextra\n", false, nil, CheckMatched, "2.0.0"},
+		{"match ignores a leading v", "v2.0.0\n", false, nil, VersionCheckMatched, "v2.0.0"},
+		{"first non-empty line", "\n  2.0.0  \nextra\n", false, nil, VersionCheckMatched, "2.0.0"},
 		{"mismatch is an error", "1.9.0\n", false, ErrVersionMismatch, "", ""},
-		{"mismatch accepted with no-verify", "1.9.0\n", true, nil, CheckMismatch, "1.9.0"},
-		{"empty output is unknown", "\n", false, nil, CheckUnknown, ""},
+		{"mismatch accepted with no-verify", "1.9.0\n", true, nil, VersionCheckMismatch, "1.9.0"},
+		{"empty output is unknown", "\n", false, nil, VersionCheckUnknown, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -274,7 +274,7 @@ func TestResolveVersionCheck(t *testing.T) {
 				}
 				return
 			}
-			if b.Check != tt.wantCheck || b.ReportedVersion != tt.reported || len(listed) != 1 || listed[0] != b {
+			if b.VersionCheck != tt.wantCheck || b.ReportedVersion != tt.reported || len(listed) != 1 || listed[0] != b {
 				t.Errorf("resolved %+v, listed %+v; want check %s reported %q", b, listed, tt.wantCheck, tt.reported)
 			}
 		})
@@ -297,7 +297,7 @@ func TestResolvePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.Path != good || b.Kind != KindPath || b.Check != CheckMatched {
+	if b.Path != good || b.Kind != KindPath || b.VersionCheck != VersionCheckMatched {
 		t.Errorf("resolved %+v, want the original path", b)
 	}
 	if _, err := os.Stat(filepath.Join(c.Dir, "chain", "3.0.0", "chaind")); err == nil {
@@ -371,7 +371,7 @@ func TestResolveGit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.Kind != KindGit || b.Source != "file://"+bare+"@v1.0.0" || b.Check != CheckMatched || versionOf(t, b.Path) != "1.0.0\n" {
+	if b.Kind != KindGit || b.Source != "file://"+bare+"@v1.0.0" || b.VersionCheck != VersionCheckMatched || versionOf(t, b.Path) != "1.0.0\n" {
 		t.Errorf("resolved %+v", b)
 	}
 	if _, err := c.Resolve(context.Background(), p, "1.0.0", Options{}); err != nil || builds(t, counter) != 1 {
@@ -405,7 +405,7 @@ func TestResolveSrcRecordsVersionAndRebuilds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.Check != CheckSkipped || b.ReportedVersion != "dev-build" {
+	if b.VersionCheck != VersionCheckSkipped || b.ReportedVersion != "dev-build" {
 		t.Errorf("src resolved %+v, want the reported version recorded and the check skipped", b)
 	}
 

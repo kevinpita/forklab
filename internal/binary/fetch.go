@@ -136,7 +136,7 @@ func extractTar(archive, name, dst string, decompress func(io.Reader) (io.Reader
 			return "", fmt.Errorf("archive has %s at both %s and %s", name, found, h.Name)
 		}
 		found = h.Name
-		if err := writeFile(dst, tr); err != nil {
+		if err := writeExecutable(dst, tr); err != nil {
 			return "", err
 		}
 	}
@@ -170,10 +170,10 @@ func extractZip(archive, name, dst string) (string, error) {
 		return "", err
 	}
 	defer func() { _ = r.Close() }()
-	return match.Name, writeFile(dst, r)
+	return match.Name, writeExecutable(dst, r)
 }
 
-func writeFile(dst string, r io.Reader) error {
+func writeExecutable(dst string, r io.Reader) error {
 	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755)
 	if err != nil {
 		return err

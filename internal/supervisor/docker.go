@@ -46,8 +46,8 @@ type Container struct {
 
 // ContainerName and NetworkName are what a lab's containers and network
 // are called.
-func ContainerName(lab, node string) string { return "forklab-" + lab + "-" + node }
-func NetworkName(lab string) string         { return "forklab-" + lab }
+func ContainerName(labName, node string) string { return "forklab-" + labName + "-" + node }
+func NetworkName(labName string) string         { return "forklab-" + labName }
 
 // nodeDockerfile is the image a docker lab's nodes run in unless the lab
 // names another one. Chain binaries are not in it: they are bind-mounted,
@@ -126,7 +126,7 @@ func engine(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error
 // says whose they are: forklab removes or reuses only what carries its own.
 const labLabel = "forklab.lab"
 
-func labOf(spec NodeSpec) string { return filepath.Dir(spec.Home) }
+func labDirOf(spec NodeSpec) string { return filepath.Dir(spec.Home) }
 
 // absent reports whether err is the engine saying that it has no container
 // or network of the name asked about. The docker CLI exits 1 for that as
@@ -473,10 +473,10 @@ exec "$0" "$@" >>"$FORKLAB_NODE_LOG" 2>&1`
 // runArgs is the docker run command line of spec's node in image.
 func runArgs(spec NodeSpec, rootless bool, image string) []string {
 	c := spec.Container
-	lab := labOf(spec)
+	labDir := labDirOf(spec)
 	program, programArgs, files := spec.Binary, spec.Args, []string{spec.Binary}
 	chain := spec.Binary
-	env := []string{"FORKLAB_NODE_HOME=" + spec.Home, "FORKLAB_NODE_LOG=" + spec.LogPath, "FORKLAB_KEYS=" + filepath.Join(lab, "keys")}
+	env := []string{"FORKLAB_NODE_HOME=" + spec.Home, "FORKLAB_NODE_LOG=" + spec.LogPath, "FORKLAB_KEYS=" + filepath.Join(labDir, "keys")}
 	if cv := spec.Cosmovisor; cv != nil {
 		chain = filepath.Join(spec.cosmovisorDir().root(), "current", "bin", cv.Name)
 		program, programArgs, files = cv.Path, append([]string{"run"}, spec.Args...), append(files, cv.Path)
@@ -489,12 +489,12 @@ func runArgs(spec NodeSpec, rootless bool, image string) []string {
 	}
 	env = append(env, "FORKLAB_BIN="+chain, "PATH="+filepath.Dir(chain)+":/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 
-	args := []string{"run", "-d", "--name", c.Name, "--label", labLabel + "=" + lab, "--hostname", spec.Name, "--network", c.Network, "--ip", c.IP, "--workdir", spec.Home, "--entrypoint", "sh"}
+	args := []string{"run", "-d", "--name", c.Name, "--label", labLabel + "=" + labDir, "--hostname", spec.Name, "--network", c.Network, "--ip", c.IP, "--workdir", spec.Home, "--entrypoint", "sh"}
 	for _, p := range c.Publish {
 		args = append(args, "-p", p)
 	}
 	args = append(args, hostArgs(rootless)...)
-	args = append(args, "-v", lab+":"+lab)
+	args = append(args, "-v", labDir+":"+labDir)
 	args = append(args, mountArgs(files...)...)
 	for _, e := range env {
 		args = append(args, "-e", e)
@@ -510,7 +510,7 @@ type dockerRuntime struct{}
 
 func (dockerRuntime) start(spec NodeSpec) (pidFile, func(<-chan struct{}) (exitInfo, bool), error) {
 	ctx := context.Background()
-	c, lab := spec.Container, labOf(spec)
+	c, labDir := spec.Container, labDirOf(spec)
 	// The engine mounts a path that does not exist as an empty directory,
 	// and the node then fails with nothing that says why.
 	mounted := []string{spec.Binary}
@@ -529,7 +529,7 @@ func (dockerRuntime) start(spec NodeSpec) (pidFile, func(<-chan struct{}) (exitI
 		image, err = ensureImage(ctx, c.Image)
 	}
 	if err == nil {
-		err = ensureNetwork(ctx, c, lab)
+		err = ensureNetwork(ctx, c, labDir)
 	}
 	dockerSetup.Unlock()
 	if err != nil {
@@ -542,12 +542,12 @@ func (dockerRuntime) start(spec NodeSpec) (pidFile, func(<-chan struct{}) (exitI
 	}
 	_ = logf.Close()
 	// A container of an earlier run that nobody saw exit still has the name.
-	if err := removeContainer(ctx, c.Name, lab); err != nil {
+	if err := removeContainer(ctx, c.Name, labDir); err != nil {
 		return pidFile{}, nil, err
 	}
 	out, err := engine(ctx, nil, runArgs(spec, rootless, image)...)
 	if err != nil {
-		_ = removeContainer(ctx, c.Name, lab)
+		_ = removeContainer(ctx, c.Name, labDir)
 		return pidFile{}, nil, err
 	}
 	id := strings.TrimSpace(string(out))
@@ -565,7 +565,7 @@ func (dockerRuntime) alive(spec NodeSpec, pf pidFile) (bool, error) {
 	id := pf.Container
 	if id == "" {
 		id = spec.Container.Name
-		if label, found, err := owner(ctx, "container", id); err != nil || !found || label != labOf(spec) {
+		if label, found, err := owner(ctx, "container", id); err != nil || !found || label != labDirOf(spec) {
 			return false, err
 		}
 	}
@@ -678,7 +678,7 @@ func (dockerRuntime) signal(_ NodeSpec, pf pidFile, sig syscall.Signal, _ bool) 
 // a supervisor that died right after docker run left it, and nothing else
 // would stop it.
 func (dockerRuntime) reap(spec NodeSpec) {
-	if err := removeContainer(context.Background(), spec.Container.Name, labOf(spec)); err != nil {
+	if err := removeContainer(context.Background(), spec.Container.Name, labDirOf(spec)); err != nil {
 		log.Printf("node %d: remove the unrecorded container %s: %v", spec.Index, spec.Container.Name, err)
 	}
 }
@@ -699,7 +699,7 @@ func Teardown(labDir string) error {
 	for _, s := range specs {
 		if c := s.Container; c != nil && !networks[c.Network] {
 			networks[c.Network] = true
-			errs = append(errs, RemoveNetwork(ctx, c.Network, labOf(s)))
+			errs = append(errs, RemoveNetwork(ctx, c.Network, labDirOf(s)))
 		}
 	}
 	return errors.Join(errs...)
@@ -712,7 +712,7 @@ func removeContainers(specs []NodeSpec) error {
 	var errs []error
 	for _, s := range specs {
 		if s.Container != nil {
-			errs = append(errs, removeContainer(ctx, s.Container.Name, labOf(s)))
+			errs = append(errs, removeContainer(ctx, s.Container.Name, labDirOf(s)))
 		}
 	}
 	return errors.Join(errs...)

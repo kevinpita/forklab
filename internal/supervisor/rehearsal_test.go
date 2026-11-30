@@ -37,7 +37,7 @@ func TestRehearsalSignerRestartsAndReleasesLock(t *testing.T) {
 	// race with the restarted signer's start.
 	started := make(readyWriter, 4)
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &rehearsal{helper: helper, dir: dir, lock: lock, log: log.New(started, "", 0), cancel: cancel, done: make(chan struct{})}
+	r := &rehearsalSigner{binary: helper, dir: dir, lock: lock, log: log.New(started, "", 0), cancel: cancel, done: make(chan struct{})}
 	cmd, err := r.start(ctx)
 	if err != nil {
 		_ = lock.Close()
@@ -84,7 +84,7 @@ func TestRehearsalRejectsFailedInitialization(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = lock.Close() }()
-	r := &rehearsal{helper: helper, dir: dir, lock: lock, log: log.New(io.Discard, "", 0)}
+	r := &rehearsalSigner{binary: helper, dir: dir, lock: lock, log: log.New(io.Discard, "", 0)}
 	if _, err := r.start(context.Background()); err == nil {
 		t.Fatal("accepted signer that exited before readiness")
 	}
@@ -102,13 +102,13 @@ func TestRehearsalLivenessPipeCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = lock.Close() }()
-	r := &rehearsal{helper: helper, dir: dir, lock: lock, log: log.New(io.Discard, "", 0)}
+	r := &rehearsalSigner{binary: helper, dir: dir, lock: lock, log: log.New(io.Discard, "", 0)}
 	cmd, err := r.start(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = cmd.Process.Kill() }()
-	if err := r.alive.Close(); err != nil {
+	if err := r.lifetimePipe.Close(); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -133,7 +133,7 @@ func TestRehearsalRejectsHomeOutsideLab(t *testing.T) {
 	for i := range specs {
 		specs[i].Home = outside
 	}
-	_, err := startRehearsal(dir, specs, nil, log.New(io.Discard, "", 0))
+	_, err := startRehearsalSigner(dir, specs, nil, log.New(io.Discard, "", 0))
 	if err == nil {
 		t.Fatal("accepted a node home outside the lab")
 	}
@@ -152,7 +152,7 @@ func TestRehearsalPrepareRunsBeforeNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = lock.Close() }()
-	r := &rehearsal{helper: helper, lock: lock, log: log.New(io.Discard, "", 0)}
+	r := &rehearsalSigner{binary: helper, lock: lock, log: log.New(io.Discard, "", 0)}
 	home := filepath.Join(dir, "node0")
 	if err := r.prepare(NodeSpec{Home: home}); err != nil {
 		t.Fatal(err)

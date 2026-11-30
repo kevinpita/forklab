@@ -346,7 +346,7 @@ func (n *node) signal(sig syscall.Signal, timeout time.Duration) error {
 
 // setBinary switches the path the next start uses. The caller holds ops.
 func (n *node) setBinary(path string) error {
-	if err := isExecutable(path); err != nil {
+	if err := checkExecutable(path); err != nil {
 		return err
 	}
 	n.mu.Lock()

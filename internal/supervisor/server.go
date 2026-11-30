@@ -130,14 +130,14 @@ func Run(ctx context.Context, opts Options) error {
 		}
 		s.nodes = append(s.nodes, n)
 	}
-	clock, err := startRehearsal(labDir, specs, lock, s.log)
+	signer, err := startRehearsalSigner(labDir, specs, lock, s.log)
 	if err != nil {
 		return err
 	}
-	if clock != nil {
-		defer clock.close()
+	if signer != nil {
+		defer signer.close()
 		for _, n := range s.nodes {
-			n.prepareStart = clock.prepare
+			n.prepareStart = signer.prepare
 		}
 	}
 	for _, n := range s.nodes {
@@ -418,7 +418,7 @@ func (s *supervisor) restart(n *node, binary, version string, timeout time.Durat
 		}
 		if p == nil {
 			st := n.status()
-			return restore(fmt.Errorf("node %d exited within %s on %s (exit code %v, signal %q); keeping %s%s", n.spec.Index, binaryProbe, binary, deref(st.ExitCode), st.Signal, previous, logSince(n.currentSpec().LogPath, logEnd)))
+			return restore(fmt.Errorf("node %d exited within %s on %s (exit code %v, signal %q); keeping %s%s", n.spec.Index, binaryProbe, binary, formatExitCode(st.ExitCode), st.Signal, previous, logSince(n.currentSpec().LogPath, logEnd)))
 		}
 		if err := s.saveNodes(); err != nil {
 			s.log.Printf("node %d: nodes.json: %v", n.spec.Index, err)
@@ -479,7 +479,7 @@ func (s *supervisor) record(n *node, version string) error {
 	return nil
 }
 
-func deref(code *int) any {
+func formatExitCode(code *int) any {
 	if code == nil {
 		return "unknown"
 	}

@@ -13,8 +13,11 @@ import (
 	"time"
 )
 
-// RehearsalHelper returns the helper installed alongside the running executable.
-func RehearsalHelper() (string, error) {
+const rehearsalValidators = 4
+
+// RehearsalBinary returns the forklab-rehearsal executable installed alongside
+// the running forklab binary.
+func RehearsalBinary() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -30,17 +33,17 @@ func RehearsalHelper() (string, error) {
 	return path, nil
 }
 
-type rehearsal struct {
-	helper string
-	dir    string
-	lock   *os.File
-	alive  *os.File
-	log    *log.Logger
-	cancel context.CancelFunc
-	done   chan struct{}
+type rehearsalSigner struct {
+	binary       string
+	dir          string
+	lock         *os.File
+	lifetimePipe *os.File
+	log          *log.Logger
+	cancel       context.CancelFunc
+	done         chan struct{}
 }
 
-func startRehearsal(dir string, specs []NodeSpec, lock *os.File, logger *log.Logger) (*rehearsal, error) {
+func startRehearsalSigner(dir string, specs []NodeSpec, lock *os.File, logger *log.Logger) (*rehearsalSigner, error) {
 	config := filepath.Join(dir, "rehearsal.json")
 	info, err := os.Lstat(config)
 	if errors.Is(err, os.ErrNotExist) {
@@ -63,7 +66,7 @@ func startRehearsal(dir string, specs []NodeSpec, lock *os.File, logger *log.Log
 	if !rootInfo.IsDir() || !ownedByUser(rootInfo) || rootInfo.Mode().Perm()&0o022 != 0 {
 		return nil, fmt.Errorf("rehearsal lab %s must be owned by the current user and not writable by others", dir)
 	}
-	if len(specs) != 4 {
+	if len(specs) != rehearsalValidators {
 		return nil, errors.New("rehearsal requires four host nodes")
 	}
 	for i, spec := range specs {
@@ -75,12 +78,12 @@ func startRehearsal(dir string, specs []NodeSpec, lock *os.File, logger *log.Log
 			return nil, fmt.Errorf("rehearsal node %d must use its own lab home on the host", i)
 		}
 	}
-	helper, err := RehearsalHelper()
+	binary, err := RehearsalBinary()
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &rehearsal{helper: helper, dir: dir, lock: lock, log: logger, cancel: cancel, done: make(chan struct{})}
+	r := &rehearsalSigner{binary: binary, dir: dir, lock: lock, log: logger, cancel: cancel, done: make(chan struct{})}
 	cmd, err := r.start(ctx)
 	if err != nil {
 		cancel()
@@ -95,8 +98,8 @@ func ownedByUser(info os.FileInfo) bool {
 	return ok && stat.Uid == uint32(os.Getuid())
 }
 
-func (r *rehearsal) command(ctx context.Context, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, r.helper, args...)
+func (r *rehearsalSigner) command(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, r.binary, args...)
 	cmd.Stdout = r.log.Writer()
 	cmd.Stderr = r.log.Writer()
 	// Keep the supervisor lock until every helper has exited, including when
@@ -105,24 +108,24 @@ func (r *rehearsal) command(ctx context.Context, args ...string) *exec.Cmd {
 	return cmd
 }
 
-func (r *rehearsal) start(ctx context.Context) (*exec.Cmd, error) {
+func (r *rehearsalSigner) start(ctx context.Context) (*exec.Cmd, error) {
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = reader.Close() }()
-	livenessReader, livenessWriter, err := os.Pipe()
+	lifetimeReader, lifetimeWriter, err := os.Pipe()
 	if err != nil {
 		_ = writer.Close()
 		return nil, err
 	}
-	defer func() { _ = livenessReader.Close() }()
+	defer func() { _ = lifetimeReader.Close() }()
 	cmd := r.command(ctx, "serve", r.dir)
-	cmd.ExtraFiles = append(cmd.ExtraFiles, writer, livenessReader)
+	cmd.ExtraFiles = append(cmd.ExtraFiles, writer, lifetimeReader)
 	err = cmd.Start()
 	_ = writer.Close()
 	if err != nil {
-		_ = livenessWriter.Close()
+		_ = lifetimeWriter.Close()
 		return nil, fmt.Errorf("start rehearsal signer: %w", err)
 	}
 	ready := make(chan error, 1)
@@ -144,16 +147,16 @@ func (r *rehearsal) start(ctx context.Context) (*exec.Cmd, error) {
 		err = errors.New("readiness timed out")
 	}
 	if err != nil {
-		_ = livenessWriter.Close()
+		_ = lifetimeWriter.Close()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		return nil, fmt.Errorf("start rehearsal signer: %w", err)
 	}
-	r.alive = livenessWriter
+	r.lifetimePipe = lifetimeWriter
 	return cmd, nil
 }
 
-func (r *rehearsal) prepare(spec NodeSpec) error {
+func (r *rehearsalSigner) prepare(spec NodeSpec) error {
 	cmd := r.command(context.Background(), "socket-prepare", spec.Home)
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("prepare rehearsal signer socket: %w", err)
@@ -161,11 +164,11 @@ func (r *rehearsal) prepare(spec NodeSpec) error {
 	return nil
 }
 
-func (r *rehearsal) watch(ctx context.Context, cmd *exec.Cmd) {
+func (r *rehearsalSigner) watch(ctx context.Context, cmd *exec.Cmd) {
 	defer close(r.done)
 	for {
 		err := cmd.Wait()
-		_ = r.alive.Close()
+		_ = r.lifetimePipe.Close()
 		if ctx.Err() != nil {
 			return
 		}
@@ -186,7 +189,7 @@ func (r *rehearsal) watch(ctx context.Context, cmd *exec.Cmd) {
 	}
 }
 
-func (r *rehearsal) close() {
+func (r *rehearsalSigner) close() {
 	r.cancel()
 	<-r.done
 }

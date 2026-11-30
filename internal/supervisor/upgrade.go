@@ -410,7 +410,7 @@ func (s *supervisor) replaceUpgrade(expected, up *Upgrade) error {
 		if err := PlanName(up.Name); err != nil {
 			return err
 		}
-		if err := up.executables(); err != nil {
+		if err := up.checkExecutables(); err != nil {
 			return err
 		}
 	}
@@ -574,7 +574,7 @@ func (s *supervisor) persistBinary(n *node, binary, version string) {
 	}
 }
 
-func isExecutable(path string) error {
+func checkExecutable(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
 		return err
@@ -585,14 +585,14 @@ func isExecutable(path string) error {
 	return nil
 }
 
-// executables checks the binaries the plan starts nodes on: its own, or the
-// targets of its recovery.
-func (u *Upgrade) executables() error {
+// checkExecutables checks the binaries the plan starts nodes on: its own, or
+// the targets of its recovery.
+func (u *Upgrade) checkExecutables() error {
 	if u.Recovery == nil {
-		return isExecutable(u.Binary)
+		return checkExecutable(u.Binary)
 	}
 	for _, target := range u.Recovery.Targets {
-		if err := isExecutable(target.Binary); err != nil {
+		if err := checkExecutable(target.Binary); err != nil {
 			return err
 		}
 	}
@@ -614,7 +614,7 @@ func CheckExecutables(dir string) error {
 			files = append(files, s.Cosmovisor.Path)
 		}
 		for _, f := range files {
-			if err := isExecutable(f); err != nil {
+			if err := checkExecutable(f); err != nil {
 				return fmt.Errorf("%s: %w", s.Name, err)
 			}
 		}
@@ -623,7 +623,7 @@ func CheckExecutables(dir string) error {
 	if err != nil || up == nil {
 		return err
 	}
-	if err := up.executables(); err != nil {
+	if err := up.checkExecutables(); err != nil {
 		return fmt.Errorf("upgrade %q: %w", up.Name, err)
 	}
 	return nil

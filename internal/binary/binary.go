@@ -38,19 +38,19 @@ const (
 	KindSrc  Kind = "src"
 )
 
-// Check is the outcome of comparing `<bin> version` with the requested version.
-type Check string
+// VersionCheck is the outcome of comparing `<bin> version` with the requested version.
+type VersionCheck string
 
 const (
-	CheckMatched Check = "matched"
-	// CheckUnknown means the binary printed no version, as git-tag simd
+	VersionCheckMatched VersionCheck = "matched"
+	// VersionCheckUnknown means the binary printed no version, as git-tag simd
 	// builds do. The binary is accepted.
-	CheckUnknown Check = "unknown"
-	// CheckSkipped is for src builds, whose version is only recorded, and
+	VersionCheckUnknown VersionCheck = "unknown"
+	// VersionCheckSkipped is for src builds, whose version is only recorded, and
 	// for --no-verify when `version` itself failed.
-	CheckSkipped Check = "skipped"
-	// CheckMismatch is only ever stored under --no-verify.
-	CheckMismatch Check = "mismatch"
+	VersionCheckSkipped VersionCheck = "skipped"
+	// VersionCheckMismatch is only ever stored under --no-verify.
+	VersionCheckMismatch VersionCheck = "mismatch"
 )
 
 // ErrVersionMismatch means the binary reports a version other than the
@@ -65,9 +65,9 @@ type Binary struct {
 	// Source is the expanded URL, path, repo@ref, or checkout directory.
 	Source string `json:"source"`
 	// Path is the absolute path of the executable.
-	Path            string `json:"path"`
-	ReportedVersion string `json:"reported_version"`
-	Check           Check  `json:"version_check"`
+	Path            string       `json:"path"`
+	ReportedVersion string       `json:"reported_version"`
+	VersionCheck    VersionCheck `json:"version_check"`
 	// ArtifactSHA256 is the sha256 of what a url source served, the archive
 	// or the bare binary, for a consumer that downloads it again.
 	ArtifactSHA256 string `json:"artifact_sha256,omitempty"`
@@ -170,10 +170,10 @@ func (c Cache) Resolve(ctx context.Context, p profile.Profile, version string, o
 	switch s := src.(type) {
 	case profile.URLSource:
 		o.Reporter.Emit("binary.download", "Downloading binary", progress.Started)
-		previous := o.Progress
+		onProgress := o.Progress
 		b.ArtifactSHA256, b.ArtifactEntry, err = fetch(ctx, b.Source, p.BinaryName, stage, staged, func(done, total int64) {
-			if previous != nil {
-				previous(done, total)
+			if onProgress != nil {
+				onProgress(done, total)
 			}
 			o.Reporter.Bytes("binary.download", "Downloading binary", done, total)
 		})
@@ -193,14 +193,14 @@ func (c Cache) Resolve(ctx context.Context, p profile.Profile, version string, o
 		}
 	}
 	if err == nil {
-		err = isExecutable(staged)
+		err = checkExecutable(staged)
 	}
 	if err != nil {
 		return Binary{}, fmt.Errorf("%s %s %s: %w", p.Name, version, b.Kind, err)
 	}
 
 	o.Reporter.Emit("binary.verify", "Verifying binary", progress.Started)
-	b.ReportedVersion, b.Check, err = verify(ctx, staged, p.BinaryName, version, b.Kind, o.NoVerify)
+	b.ReportedVersion, b.VersionCheck, err = verify(ctx, staged, p.BinaryName, version, b.Kind, o.NoVerify)
 	if err != nil {
 		return Binary{}, fmt.Errorf("%s %s: %w", p.Name, version, err)
 	}
@@ -282,7 +282,7 @@ func commit(stage, dir, old string) error {
 
 func unchanged(b Binary) bool {
 	fi, err := os.Stat(b.Path)
-	return err == nil && isExecutable(b.Path) == nil && fi.Size() == b.Size && fi.ModTime().UnixNano() == b.ModTime
+	return err == nil && checkExecutable(b.Path) == nil && fi.Size() == b.Size && fi.ModTime().UnixNano() == b.ModTime
 }
 
 func describe(src profile.Source, v profile.Vars) (Kind, string) {
@@ -308,7 +308,7 @@ func readMeta(dir string) (Binary, error) {
 	return b, json.Unmarshal(data, &b)
 }
 
-func isExecutable(path string) error {
+func checkExecutable(path string) error {
 	fi, err := os.Stat(path)
 	if err != nil {
 		return err
@@ -349,21 +349,21 @@ func (c Cache) List() ([]Binary, error) {
 // verify runs `<bin> version` and compares its first non-empty output line
 // with version, ignoring a leading v on either side. name is the binary's
 // name for errors.
-func verify(ctx context.Context, bin, name, version string, kind Kind, noVerify bool) (string, Check, error) {
+func verify(ctx context.Context, bin, name, version string, kind Kind, noVerify bool) (string, VersionCheck, error) {
 	reported, err := reportedVersion(ctx, bin, name)
 	switch {
 	case err != nil && noVerify:
-		return "", CheckSkipped, nil
+		return "", VersionCheckSkipped, nil
 	case err != nil:
 		return "", "", err
 	case kind == KindSrc:
-		return reported, CheckSkipped, nil
+		return reported, VersionCheckSkipped, nil
 	case reported == "":
-		return "", CheckUnknown, nil
+		return "", VersionCheckUnknown, nil
 	case strings.TrimPrefix(reported, "v") == strings.TrimPrefix(version, "v"):
-		return reported, CheckMatched, nil
+		return reported, VersionCheckMatched, nil
 	case noVerify:
-		return reported, CheckMismatch, nil
+		return reported, VersionCheckMismatch, nil
 	}
 	return "", "", fmt.Errorf("%w: %s reports %s, want %s", ErrVersionMismatch, name, reported, version)
 }

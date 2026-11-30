@@ -203,7 +203,7 @@ func (d cosmovisorDir) prepare(binary string) error {
 		return d.setCurrent(genesisSlot)
 	}
 	plan := infoName(d.chainInfo())
-	if plan == "" || infoName(d.slotInfo(d.current())) == plan || isExecutable(d.bin(planSlot(plan))) != nil {
+	if plan == "" || infoName(d.slotInfo(d.current())) == plan || checkExecutable(d.bin(planSlot(plan))) != nil {
 		return nil
 	}
 	return d.setCurrent(planSlot(plan))

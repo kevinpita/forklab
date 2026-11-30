@@ -60,7 +60,7 @@ var rehearsalDBs = []string{"application.db", "state.db", "blockstore.db"}
 
 func (b *builder) forkRehearsal(c *Config) error {
 	b.in.Reporter.Emit("lab.rehearsal", "Preparing rehearsal", progress.Started)
-	helper, err := supervisor.RehearsalHelper()
+	rehearsalBin, err := supervisor.RehearsalBinary()
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func (b *builder) forkRehearsal(c *Config) error {
 		return err
 	}
 	r := b.in.Fork.Rehearsal
-	result, err := b.prepareRehearsal(helper, r)
+	result, err := b.prepareRehearsal(rehearsalBin, r)
 	if err != nil {
 		return err
 	}
@@ -150,12 +150,12 @@ func (b *builder) forkRehearsal(c *Config) error {
 	return nil
 }
 
-func (b *builder) prepareRehearsal(helper string, r *RehearsalInput) (rehearsalResult, error) {
+func (b *builder) prepareRehearsal(rehearsalBin string, r *RehearsalInput) (rehearsalResult, error) {
 	start := ""
 	if !r.Start.IsZero() {
 		start = r.Start.UTC().Format(time.RFC3339Nano)
 	}
-	cmd := exec.CommandContext(b.cli.ctx, helper, "prepare", b.partial, b.dir, b.cli.bin, r.RPC, strconv.FormatInt(r.Height, 10), start, strconv.Itoa(r.Rate))
+	cmd := exec.CommandContext(b.cli.ctx, rehearsalBin, "prepare", b.partial, b.dir, b.cli.bin, r.RPC, strconv.FormatInt(r.Height, 10), start, strconv.Itoa(r.Rate))
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 15 * time.Second
 	var stderr stderrTail

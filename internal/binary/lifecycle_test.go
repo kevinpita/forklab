@@ -216,7 +216,7 @@ func TestPathNoVerifyIsRemembered(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := c.Resolve(context.Background(), p, "1.0.0", Options{})
-	if err != nil || b.Check != CheckMismatch || b.ReportedVersion != "9.0.0" {
+	if err != nil || b.VersionCheck != VersionCheckMismatch || b.ReportedVersion != "9.0.0" {
 		t.Fatalf("after --no-verify: %+v, %v; want the accepted mismatch reused", b, err)
 	}
 

@@ -64,7 +64,7 @@ func build(ctx context.Context, dir, script string, env map[string]string, out, 
 	if !filepath.IsAbs(out) {
 		out = filepath.Join(dir, out)
 	}
-	if err := isExecutable(out); err != nil {
+	if err := checkExecutable(out); err != nil {
 		return fmt.Errorf("build output: %w", err)
 	}
 	src, err := os.Open(out)
@@ -72,7 +72,7 @@ func build(ctx context.Context, dir, script string, env map[string]string, out, 
 		return err
 	}
 	defer func() { _ = src.Close() }()
-	return writeFile(dst, src)
+	return writeExecutable(dst, src)
 }
 
 // run executes name in dir with env merged over the process environment.

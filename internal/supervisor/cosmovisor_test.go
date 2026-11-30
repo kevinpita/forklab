@@ -64,7 +64,7 @@ func TestCosmovisorPrepareSwitchesOnlyToAPlanThatIsReady(t *testing.T) {
 			if got := d.current(); got != tt.want {
 				t.Fatalf("current = %q, want %q", got, tt.want)
 			}
-			if err := isExecutable(d.bin(tt.want)); err != nil {
+			if err := checkExecutable(d.bin(tt.want)); err != nil {
 				t.Errorf("current slot has no binary: %v", err)
 			}
 			if plan := infoName(d.chainInfo()); plan != "" && tt.want != genesisSlot && infoName(d.slotInfo(tt.want)) != plan {
@@ -238,7 +238,7 @@ func TestClearingAPlanRemovesItsStagedBinary(t *testing.T) {
 	if err := s.setUpgrade(plan); err != nil {
 		t.Fatal(err)
 	}
-	if err := isExecutable(staged); err != nil {
+	if err := checkExecutable(staged); err != nil {
 		t.Fatalf("the plan's binary was not staged: %v", err)
 	}
 	if err := s.setUpgrade(nil); err != nil {
@@ -258,7 +258,7 @@ func TestClearingAPlanRemovesItsStagedBinary(t *testing.T) {
 	if err := s.setUpgrade(nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := isExecutable(staged); err != nil {
+	if err := checkExecutable(staged); err != nil {
 		t.Errorf("clearing the plan removed the binary the node runs: %v", err)
 	}
 }
@@ -358,7 +358,7 @@ func TestAPlanThatReplacesAnotherDoesNotInheritItsBinary(t *testing.T) {
 	if err := s.setUpgrade(&manual); err != nil {
 		t.Fatal(err)
 	}
-	if err := isExecutable(spec.cosmovisorDir().bin(planSlot("v2"))); err != nil {
+	if err := checkExecutable(spec.cosmovisorDir().bin(planSlot("v2"))); err != nil {
 		t.Errorf("the binary the operator delivered was removed when the plan got its proposal: %v", err)
 	}
 }
@@ -404,7 +404,7 @@ func TestPlanNamesThatAreNotASlotOfTheirOwnAreRefused(t *testing.T) {
 		// A plan that a state file from elsewhere carries is not acted on.
 		s.unstage(n, &Upgrade{Name: name})
 		for _, slot := range []string{genesisSlot, planSlot("v1")} {
-			if err := isExecutable(d.bin(slot)); err != nil {
+			if err := checkExecutable(d.bin(slot)); err != nil {
 				t.Fatalf("a plan named %q took the %s slot with it: %v", name, slot, err)
 			}
 		}
