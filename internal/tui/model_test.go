@@ -218,6 +218,10 @@ func TestLogFollowAndPause(t *testing.T) {
 	if l.lines[len(l.lines)-1] != "colored" {
 		t.Fatalf("ANSI kept: %q", l.lines[len(l.lines)-1])
 	}
+	l.add("\x1b]8;;https://example.com\x07link\x1b]8;;\x07", 10)
+	if l.lines[len(l.lines)-1] != "link" {
+		t.Fatalf("OSC sequence kept: %q", l.lines[len(l.lines)-1])
+	}
 }
 
 func press(m *Model, keys ...string) tea.Cmd {

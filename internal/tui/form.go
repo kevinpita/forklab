@@ -784,10 +784,7 @@ func (m *Model) formTail(inner int) []string {
 		}
 		hints := []struct{ key, action string }{{"Enter", action}, {"Tab", "next"}, {"Shift+Tab", "back"}, {"Esc", "cancel"}}
 		if f.reviewing() {
-			hints[0].action = "run"
-			if isLabCreate(f.command()) {
-				hints[0].action = "create lab"
-			}
+			hints[0].action = reviewSubmitHint(f)
 			hints = append(hints[:1], hints[2:]...)
 		} else if fl := f.focused(); fl != nil && (fl.kind == fieldSelect || fl.kind == fieldToggle) {
 			hints = append([]struct{ key, action string }{{"↑↓", "choose"}}, hints...)
@@ -839,4 +836,11 @@ func (m *Model) fieldWidget(fl *field, focused bool) string {
 			th.Dim.Render("  "+strconv.Itoa(fl.choice+1)+"/"+strconv.Itoa(len(fl.opts)))
 	}
 	return fl.input.View()
+}
+
+func reviewSubmitHint(f *form) string {
+	if isLabCreate(f.command()) {
+		return "create lab"
+	}
+	return "run"
 }

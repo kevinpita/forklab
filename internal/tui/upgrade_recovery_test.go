@@ -34,6 +34,9 @@ func TestFailedUpgradeOffersReviewedRecoveryWhileOffline(t *testing.T) {
 	if !m.form.reviewing() || len(m.running) != 0 {
 		t.Fatal("recovery must review before executing")
 	}
+	if footer := ansi.Strip(m.footer()); strings.Contains(footer, "create lab") || !strings.Contains(footer, "enter run") {
+		t.Fatalf("review footer = %q, want enter run without create lab", footer)
+	}
 	got := m.form.spec.build(m.form.values()).String()
 	if got != "forklab upgrade recover --lab demo --previous --json" {
 		t.Fatalf("command %s", got)

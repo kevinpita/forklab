@@ -1,8 +1,9 @@
 package tui
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 // logBuffer holds the tail of one node's log. offset counts lines up from
@@ -15,8 +16,6 @@ type logBuffer struct {
 	offset int
 }
 
-var ansiSeq = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]")
-
 func (l *logBuffer) reset(node string) {
 	l.node, l.lines, l.offset, l.follow = node, nil, 0, true
 }
@@ -25,7 +24,7 @@ func (l *logBuffer) reset(node string) {
 // levels itself and a stray cursor code would break the layout. A paused
 // view keeps showing the same lines.
 func (l *logBuffer) add(line string, rows int) {
-	l.lines = append(l.lines, strings.ReplaceAll(ansiSeq.ReplaceAllString(line, ""), "\t", "    "))
+	l.lines = append(l.lines, strings.ReplaceAll(ansi.Strip(line), "\t", "    "))
 	// Trimming in bulk keeps the copy off the per-line path.
 	if n := len(l.lines); n > 2*logCap {
 		l.lines = append(l.lines[:0:0], l.lines[n-logCap:]...)

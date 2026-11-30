@@ -13,6 +13,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/kevinpita/forklab/internal/memory"
 )
 
 type panelID int
@@ -892,7 +893,7 @@ func binaryMain(m *Model, _, _ int) mainView {
 		kv(th, "path    ", b.Path),
 		kv(th, "reports ", cmp.Or(b.ReportedVersion, "-")),
 		kv(th, "check   ", b.VersionCheck),
-		kv(th, "size    ", fmtBytes(b.Size)),
+		kv(th, "size    ", memory.FormatBytes(uint64(max(b.Size, 0)))),
 	}
 	if b.MtimeUnixNano > 0 {
 		lines = append(lines, kv(th, "modified", time.Unix(0, b.MtimeUnixNano).Local().Format("2006-01-02 15:04")))
@@ -977,19 +978,6 @@ func fmtDur(d time.Duration) string {
 		return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
 	}
 	return fmt.Sprintf("%dd", int(d.Hours()/24))
-}
-
-func fmtBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(unit), 0
-	for x := n / unit; x >= unit; x /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
 func bigOf(s string) *big.Float {

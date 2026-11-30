@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/kevinpita/forklab/internal/memory"
 	"github.com/kevinpita/forklab/internal/progress"
 )
 
@@ -119,18 +120,6 @@ func (m *Model) drainProgress() {
 	}
 }
 
-func progressBytes(n int64) string {
-	for _, u := range []struct {
-		n int64
-		s string
-	}{{1 << 30, "GiB"}, {1 << 20, "MiB"}, {1 << 10, "KiB"}} {
-		if n >= u.n {
-			return fmt.Sprintf("%.1f %s", float64(n)/float64(u.n), u.s)
-		}
-	}
-	return fmt.Sprintf("%d B", n)
-}
-
 func (m *Model) progressLines(inner, room int) []string {
 	f, th := m.form, m.th
 	p := f.progress
@@ -154,10 +143,10 @@ func (m *Model) progressLines(inner, room int) []string {
 		lines = append(lines, "   "+th.Dim.Render(strings.Repeat("─", position))+th.Val.Render(strings.Repeat("━", pulseW))+th.Dim.Render(strings.Repeat("─", barW-position-pulseW)))
 	}
 	if e.Unit == "bytes" {
-		text := progressBytes(e.Done)
+		text := memory.FormatBytes(uint64(max(e.Done, 0)))
 		if e.Total != nil {
 			percent := min(float64(e.Done)/float64(*e.Total), 1.0)
-			text = fmt.Sprintf("%.0f%% · %s / %s", percent*100, progressBytes(e.Done), progressBytes(*e.Total))
+			text = fmt.Sprintf("%.0f%% · %s / %s", percent*100, memory.FormatBytes(uint64(max(e.Done, 0))), memory.FormatBytes(uint64(max(*e.Total, 0))))
 			barW := max(min(width-2, 40), 1)
 			filled := int(percent * float64(barW))
 			lines = append(lines, "   "+th.Val.Render(strings.Repeat("━", filled))+th.Dim.Render(strings.Repeat("─", barW-filled)))

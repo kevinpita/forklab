@@ -539,7 +539,7 @@ func (m *Model) footerBindings() []binding {
 					if b.id == actFormSubmit && m.form.spec.stepped {
 						b.hint = "next"
 						if m.form.reviewing() {
-							b.hint = "create lab"
+							b.hint = reviewSubmitHint(m.form)
 						}
 					}
 					if b.id == actFormNext && m.form.spec.stepped && m.form.reviewing() {
