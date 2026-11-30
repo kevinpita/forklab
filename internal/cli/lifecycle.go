@@ -338,9 +338,9 @@ func newLabResetCmd(a *app) *cobra.Command {
 			if err := requireDown(cmd.Context(), c.Name, dir, force); err != nil {
 				return err
 			}
-			p, err := c.Profile.Profile()
+			p, err := loadLabProfile(c)
 			if err != nil {
-				return fmt.Errorf("lab %s: profile: %w", c.Name, err)
+				return err
 			}
 			b, err := resolveBinary(cmd.Context(), a, cmd.ErrOrStderr(), p, c.Version, binary.Options{})
 			if err != nil {

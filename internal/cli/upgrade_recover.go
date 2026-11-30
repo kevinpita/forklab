@@ -88,6 +88,14 @@ func newUpgradeRecoverCmd(a *app, ref *string) *cobra.Command {
 	return cmd
 }
 
+func frozenSpawner(dir string) (*exec.Cmd, error) {
+	cmd, err := supervisor.ForklabSpawner(dir)
+	if err == nil {
+		cmd.Args = append(cmd.Args, "--freeze-upgrade")
+	}
+	return cmd, err
+}
+
 func recoverUpgrade(cmd *cobra.Command, a *app, e labEnv, previous bool, version string, report taskprogress.Reporter) error {
 	ctx := cmd.Context()
 	report.Emit("recovery.prepare", "Checking failed upgrade", taskprogress.Started)
@@ -166,13 +174,7 @@ func recoverUpgrade(cmd *cobra.Command, a *app, e labEnv, previous bool, version
 	sup, err := supervisor.Dial(e.dir)
 	if err != nil {
 		report.Emit("recovery.supervisor", "Starting supervisor with automatic swaps disabled", taskprogress.Started)
-		sup, err = supervisor.EnsureRunning(ctx, e.dir, func(dir string) (*exec.Cmd, error) {
-			cmd, err := supervisor.ForklabSpawner(dir)
-			if err == nil {
-				cmd.Args = append(cmd.Args, "--freeze-upgrade")
-			}
-			return cmd, err
-		})
+		sup, err = supervisor.EnsureRunning(ctx, e.dir, frozenSpawner)
 		if err != nil {
 			return err
 		}
@@ -194,13 +196,7 @@ func recoverUpgrade(cmd *cobra.Command, a *app, e labEnv, previous bool, version
 		if err := sup.Exit(); err != nil {
 			return err
 		}
-		sup, err = supervisor.EnsureRunning(ctx, e.dir, func(dir string) (*exec.Cmd, error) {
-			cmd, err := supervisor.ForklabSpawner(dir)
-			if err == nil {
-				cmd.Args = append(cmd.Args, "--freeze-upgrade")
-			}
-			return cmd, err
-		})
+		sup, err = supervisor.EnsureRunning(ctx, e.dir, frozenSpawner)
 		if err != nil {
 			return err
 		}

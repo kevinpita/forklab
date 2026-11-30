@@ -100,11 +100,11 @@ func newGovFileCmd(a *app, ref *string, clone bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		p, err := c.Proposal(cmd.Context(), id)
-		if err != nil {
-			return err
-		}
 		if clone {
+			p, err := c.Proposal(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
 			deposit, err := minDeposit(cmd.Context(), c, p.Expedited)
 			if err != nil {
 				return err
@@ -115,12 +115,9 @@ func newGovFileCmd(a *app, ref *string, clone bool) *cobra.Command {
 			}
 			return a.print(cmd, proposalDocument{d})
 		}
-		v := proposalView{Proposal: p, Tally: p.FinalTally}
-		if p.Status == "VOTING_PERIOD" {
-			v.Tally, err = c.Tally(cmd.Context(), id)
-			if err != nil {
-				return err
-			}
+		v, err := fetchProposalView(cmd.Context(), c, id)
+		if err != nil {
+			return err
 		}
 		if err = writeProposalFile(args[1], v, force); err != nil {
 			return err

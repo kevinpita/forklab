@@ -849,9 +849,9 @@ func restartBinary(ctx context.Context, a *app, stderr io.Writer, labDir, arg, v
 	if err != nil {
 		return "", "", err
 	}
-	p, err := cfg.Profile.Profile()
+	p, err := loadLabProfile(cfg)
 	if err != nil {
-		return "", "", fmt.Errorf("lab %s: profile: %w", cfg.Name, err)
+		return "", "", err
 	}
 	b, err := resolveBinary(ctx, a, stderr, p, arg, binary.Options{})
 	if err != nil {

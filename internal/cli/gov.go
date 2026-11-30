@@ -399,19 +399,27 @@ func newGovShowCmd(a *app, ref *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			p, err := c.Proposal(cmd.Context(), id)
+			v, err := fetchProposalView(cmd.Context(), c, id)
 			if err != nil {
 				return err
-			}
-			v := proposalView{Proposal: p, Tally: p.FinalTally}
-			if p.Status == "VOTING_PERIOD" {
-				if v.Tally, err = c.Tally(cmd.Context(), id); err != nil {
-					return err
-				}
 			}
 			return a.print(cmd, v)
 		},
 	}
+}
+
+func fetchProposalView(ctx context.Context, c chain.CLI, id uint64) (proposalView, error) {
+	p, err := c.Proposal(ctx, id)
+	if err != nil {
+		return proposalView{}, err
+	}
+	v := proposalView{Proposal: p, Tally: p.FinalTally}
+	if p.Status == "VOTING_PERIOD" {
+		if v.Tally, err = c.Tally(ctx, id); err != nil {
+			return proposalView{}, err
+		}
+	}
+	return v, nil
 }
 
 // dedupe drops repeated entries, keeping the first of each.

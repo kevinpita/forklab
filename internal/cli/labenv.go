@@ -37,6 +37,14 @@ func labRefFlag(cmd *cobra.Command, ref *string) {
 	cmd.PersistentFlags().StringVar(ref, "lab", "", "lab name or directory (default: the only running lab, else the only lab)")
 }
 
+func loadLabProfile(c lab.Config) (profile.Profile, error) {
+	p, err := c.Profile.Profile()
+	if err != nil {
+		return profile.Profile{}, fmt.Errorf("lab %s: profile: %w", c.Name, err)
+	}
+	return p, nil
+}
+
 // openLab loads the lab --lab resolves to, with a client for every node.
 func openLab(ref string) (labEnv, error) {
 	var e labEnv
@@ -50,8 +58,8 @@ func openLab(ref string) (labEnv, error) {
 	if len(e.cfg.Nodes) == 0 {
 		return labEnv{}, fmt.Errorf("lab %s has no nodes", e.cfg.Name)
 	}
-	if e.profile, err = e.cfg.Profile.Profile(); err != nil {
-		return labEnv{}, fmt.Errorf("lab %s: profile: %w", e.cfg.Name, err)
+	if e.profile, err = loadLabProfile(e.cfg); err != nil {
+		return labEnv{}, err
 	}
 	specs, err := supervisor.LoadNodes(e.dir)
 	if err != nil {
